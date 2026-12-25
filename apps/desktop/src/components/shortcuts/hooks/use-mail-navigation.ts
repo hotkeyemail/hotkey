@@ -1,10 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import {
-  type AccountScope,
-  navigateAccountScope,
-  setAccountScope,
-} from "../../../lib/account-scope";
+import { type AccountScope, navigateAccountScope } from "../../../lib/account-scope";
 import { describeError } from "../../../lib/error";
 import { mailboxesQuery } from "../../../lib/mailboxes";
 import { accountNumberOf } from "../../../lib/shortcuts";
@@ -67,12 +63,8 @@ export function useMailNavigation(
     if (!next) {
       return "No account is connected.";
     }
-    setAccountScope(queryClient, next.id);
-    if (pathname === "/drafts") {
-      await navigate({ to: "/drafts", search: { account: next.id } });
-    } else {
-      await navigate({ to: "/", search: { account: next.id } });
-    }
+    const screen = pathname === "/drafts" ? "/drafts" : "/";
+    await navigateAccountScope(queryClient, next.id, router, screen);
     return null;
   }
 

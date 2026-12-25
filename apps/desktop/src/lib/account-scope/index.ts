@@ -34,79 +34,82 @@ export function readSelectedAccount(queryClient: QueryClient): number | null {
 /** Scope writes run one after another, so the last choice is the one stored last. */
 let scopeWrites: Promise<unknown> = Promise.resolve();
 let latestScopeChoice = 0;
-let latestScopeNavigation = 0;
 
 /**
- * Chooses the account the sidebar lists, or All Accounts with `null`. The choice shows at once;
- * if Rust cannot store it, the cache returns to what Rust has and `onRestored` runs, so views
- * built from the refused choice can reload. Writes are serialized, and only the newest choice
- * reads the stored value back, so a quick series of choices ends on the last.
+ * Shows a choice in the sidebar at once and has Rust store it. If Rust cannot, the cache returns
+ * to what Rust has and `showStored` opens it. Only the newest choice reads the stored value back,
+ * so a quick series of choices ends on the last. The result says whether it is still the newest.
  */
-export function setAccountScope(
+function storeScopeChoice(
   queryClient: QueryClient,
   accountId: number | null,
-  onRestored?: () => void,
-): void {
+  showStored: () => Promise<void>,
+): () => boolean {
   const choice = ++latestScopeChoice;
+  const isNewest = () => choice === latestScopeChoice;
   void queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
   queryClient.setQueryData(preferencesQuery.queryKey, (state) =>
     state ? { ...state, values: { ...state.values, lastViewedAccountId: accountId } } : state,
   );
-  const readStored = () =>
-    queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" });
+  const readStored = async () => {
+    if (isNewest()) {
+      await queryClient.invalidateQueries({
+        queryKey: preferencesQuery.queryKey,
+        refetchType: "all",
+      });
+    }
+  };
   const restore = async () => {
-    if (choice === latestScopeChoice) {
-      await readStored();
-      onRestored?.();
+    await readStored();
+    if (isNewest()) {
+      // The sidebar already shows the stored scope, and the next write does not wait for a screen.
+      showStored().catch(() => undefined);
     }
   };
   scopeWrites = scopeWrites
     .then(() => settleCommand(commands.setLastViewedAccount(accountId)))
-    .then((result) => {
-      if (result.status === "error") {
-        return restore();
-      }
-      return choice === latestScopeChoice ? readStored() : undefined;
-    }, restore);
+    .then((result) => (result.status === "error" ? restore() : readStored()), restore);
+  return isNewest;
 }
 
+/** The screens that follow the account the sidebar lists. */
+type ScopeScreen = "/" | "/drafts";
+
 export type AccountScopeRouter = {
-  navigate: (options: { to: "/"; search: { account?: number } }) => Promise<void>;
+  navigate: (options: { to: ScopeScreen; search: { account?: number } }) => Promise<void>;
   invalidate: () => Promise<unknown>;
 };
 
 /**
- * Shows the chosen scope's Inbox. All Accounts reloads even if navigation leaves an already
- * unnamed Inbox URL unchanged. A refused write returns the address to the restored scope, and
- * a failed navigation puts the previous scope back, so the sidebar and the list always agree.
+ * Chooses the account the sidebar lists, or All Accounts with `null`, and opens its Inbox or its
+ * Drafts. The only way to change the scope, so the sidebar and the list always agree: a choice
+ * Rust refuses to store opens the stored scope on the same screen, and a failed navigation puts
+ * the previous scope back and rejects. A newer choice is never undone by an older one.
  */
 export async function navigateAccountScope(
   queryClient: QueryClient,
   accountId: number | null,
   router: AccountScopeRouter,
+  screen: ScopeScreen = "/",
 ): Promise<void> {
   const previous = readSelectedAccount(queryClient);
-  const navigation = ++latestScopeNavigation;
-  const showStoredScope = async () => {
-    if (navigation !== latestScopeNavigation) {
-      return;
-    }
-    const stored = readSelectedAccount(queryClient);
-    await router.navigate({ to: "/", search: stored === null ? {} : { account: stored } });
+  const open = (account: number | null) =>
+    router.navigate({ to: screen, search: account === null ? {} : { account } });
+  const showStored = async () => {
+    await open(readSelectedAccount(queryClient));
     await router.invalidate();
   };
-  setAccountScope(queryClient, accountId, () => {
-    showStoredScope().catch(() => undefined);
-  });
+  const isNewest = storeScopeChoice(queryClient, accountId, showStored);
   try {
-    await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+    await open(accountId);
   } catch (error) {
-    if (navigation === latestScopeNavigation) {
-      setAccountScope(queryClient, previous);
+    if (isNewest()) {
+      storeScopeChoice(queryClient, previous, showStored);
     }
     throw error;
   }
   if (accountId === null) {
+    // The address may already have named no account, and then navigating to it changes nothing.
     await router.invalidate();
   }
 }

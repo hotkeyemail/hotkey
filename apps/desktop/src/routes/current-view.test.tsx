@@ -9,6 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 let selectedAccount: number | null = null;
 let secondAccountRemoved = false;
 let mailUnavailable = false;
+/** Whether Rust refuses to store which account the sidebar lists. */
+let choiceRefused = false;
 /** Every page or search asked of Rust, by what it covers. */
 let listReads: unknown[] = [];
 /** While set, Rust does not answer for a list. */
@@ -41,6 +43,9 @@ async function answer(command: string, args: FixtureArguments = {}): Promise<unk
         limits: {},
       };
     case "set_last_viewed_account":
+      if (choiceRefused) {
+        throw { kind: "storageUnavailable" };
+      }
       selectedAccount = args.accountId ?? null;
       return null;
     case "app_info":
@@ -106,6 +111,7 @@ const { FolderWorkflowProvider } = await import("../components/folders/provider"
 const { ComposerProvider } = await import("../components/composer/provider");
 const { ShortcutsProvider } = await import("../components/shortcuts/provider");
 const { useShortcuts } = await import("../components/shortcuts/hooks/use-shortcuts");
+const { NameConnectedAccount } = await import("../components/dialogs/connect-account");
 
 type CommandId = Parameters<ReturnType<typeof useShortcuts>["execute"]>[0];
 
@@ -114,6 +120,7 @@ beforeEach(() => {
   selectedAccount = null;
   secondAccountRemoved = false;
   mailUnavailable = false;
+  choiceRefused = false;
   listReads = [];
   listGate = null;
 });
@@ -121,6 +128,12 @@ beforeEach(() => {
 /** Hands out the way to run a command, as the shortcut handler and the palette get it. */
 function CommandReader({ read }: { read: (execute: (id: CommandId) => void) => void }) {
   read(useShortcuts().execute);
+  return null;
+}
+
+/** Hands out what Continue does once a newly connected account is named. */
+function NamingReader({ read }: { read: (finish: () => void) => void }) {
+  read(NameConnectedAccount({ account: account(2) }).props.onClose);
   return null;
 }
 
@@ -223,6 +236,37 @@ async function openApp(path: string) {
         </RouterContextProvider>,
       );
       execute?.(id);
+    },
+    /** Names the newly connected second account and continues. */
+    finishConnecting() {
+      let finish: (() => void) | undefined;
+      render(
+        <RouterContextProvider router={router}>
+          <OverlaysProvider>
+            <NamingReader
+              read={(current) => {
+                finish = current;
+              }}
+            />
+          </OverlaysProvider>
+        </RouterContextProvider>,
+      );
+      finish?.();
+    },
+    /** Makes the next navigation fail, as WebKit does when an address changes too often. */
+    failNextNavigation() {
+      const { push } = router.history;
+      router.history.push = () => {
+        router.history.push = push;
+        throw new Error("The address could not be changed.");
+      };
+    },
+    /** Waits until Rust has answered and the navigations that follow have ended. */
+    async settle() {
+      for (let turn = 0; turn < 20 || router.state.status !== "idle"; turn++) {
+        expect(turn).toBeLessThan(200);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
     },
     async chooseScope(accountId: number | null) {
       await navigateAccountScope(queryClient, accountId, router);
@@ -420,5 +464,93 @@ describe("returning to an address", () => {
     expect(app.screen()).toEqual(before);
     expect(before.loading).toBe(false);
     expect(listReads).toHaveLength(reads);
+  });
+});
+
+describe("choosing another account", () => {
+  const inbox = (id: number) => ({
+    title: "Inbox",
+    account: `account-${id}@example.com`,
+    sidebarLists: `Account ${id}`,
+    marked: "Inbox",
+  });
+  const drafts = (id: number) => ({
+    account: `account-${id}@example.com`,
+    sidebarLists: `Account ${id}`,
+    marked: "Drafts",
+  });
+  const nextAccount = (app: App) => app.run("switchAccount");
+  const finishConnecting = (app: App) => app.finishConnecting();
+  const ways = [
+    ["Next account from the Inbox", nextAccount, "/?account=1", "/?account=2", inbox],
+    ["Next account from Drafts", nextAccount, "/drafts?account=1", "/drafts?account=2", drafts],
+    ["finishing Connect an account", finishConnecting, "/?account=1", "/?account=2", inbox],
+  ] as const;
+
+  for (const [way, choose, from, to, shows] of ways) {
+    test(`${way} shows that account in the sidebar and the list`, async () => {
+      selectedAccount = 1;
+      const app = await openApp(from);
+      choose(app);
+      await app.settle();
+      expect(app.address()).toBe(to);
+      expect(app.screen()).toMatchObject(shows(2));
+      expect(selectedAccount).toBe(2);
+    });
+
+    test(`${way} returns to the stored account when the choice is refused`, async () => {
+      selectedAccount = 1;
+      const app = await openApp(from);
+      choiceRefused = true;
+      choose(app);
+      await app.settle();
+      expect(app.address()).toBe(from);
+      expect(app.screen()).toMatchObject(shows(1));
+    });
+
+    test(`${way} keeps the earlier choice when the navigation fails`, async () => {
+      selectedAccount = 1;
+      const app = await openApp(from);
+      app.failNextNavigation();
+      choose(app);
+      await app.settle();
+      expect(app.address()).toBe(from);
+      expect(app.screen()).toMatchObject(shows(1));
+      expect(selectedAccount).toBe(1);
+    });
+  }
+
+  test("a refused Next account under All Accounts returns to the merged Inbox", async () => {
+    const app = await openApp("/");
+    choiceRefused = true;
+    nextAccount(app);
+    await app.settle();
+    expect(app.address()).toBe("/");
+    expect(app.screen()).toMatchObject({ title: "All inboxes", sidebarLists: "All Accounts" });
+  });
+
+  test("a refused Next account from Drafts under All Accounts returns to Drafts", async () => {
+    const app = await openApp("/drafts?account=1");
+    choiceRefused = true;
+    nextAccount(app);
+    await app.settle();
+    expect(app.address()).toBe("/drafts");
+    expect(app.screen()).toMatchObject({
+      account: "account-1@example.com",
+      sidebarLists: "All Accounts",
+      marked: "Drafts",
+    });
+  });
+
+  test("an earlier choice whose navigation fails does not undo Next account", async () => {
+    const app = await openApp("/");
+    app.failNextNavigation();
+    const earlier = app.chooseScope(2);
+    nextAccount(app);
+    await expect(earlier).rejects.toThrow("The address could not be changed.");
+    await app.settle();
+    expect(app.address()).toBe("/?account=1");
+    expect(app.screen()).toMatchObject(inbox(1));
+    expect(selectedAccount).toBe(1);
   });
 });

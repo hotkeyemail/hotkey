@@ -27,7 +27,7 @@ mock.module("@tauri-apps/api/core", () => ({
     return { values: { lastViewedAccountId: stored }, limits: {} };
   },
 }));
-const { navigateAccountScope, setAccountScope } = await import("./index");
+const { navigateAccountScope } = await import("./index");
 const { preferencesQuery } = await import("../preferences");
 const { createQueryClient } = await import("../query");
 
@@ -43,6 +43,25 @@ function clientShowing(accountId: number | null) {
 
 const shown = (client: ReturnType<typeof createQueryClient>) =>
   client.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId;
+
+type Destination = { to: string; search: { account?: number } };
+
+/** A router that records where it was sent; `navigate` answers instead when given. */
+function routerWith(navigate: (destination: Destination) => Promise<void> = async () => undefined) {
+  const destinations: Destination[] = [];
+  return {
+    destinations,
+    navigate: (destination: Destination) => {
+      destinations.push(destination);
+      return navigate(destination);
+    },
+    invalidate: async () => undefined,
+  };
+}
+
+const refuse: Handler = async () => {
+  throw { kind: "storageUnavailable", message: "The settings file is read-only." };
+};
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -69,11 +88,14 @@ test("scope saves run in choice order and only the newest reads the stored value
     return null;
   };
   const client = clientShowing(1);
-  setAccountScope(client, 2);
-  setAccountScope(client, 3);
+  const router = routerWith();
+  const choices = [
+    navigateAccountScope(client, 2, router, "/drafts"),
+    navigateAccountScope(client, 3, router),
+  ];
   // The newest choice shows at once, and the second write waits for the first.
   expect(shown(client)).toBe(3);
-  await Promise.resolve();
+  await Promise.all(choices);
   expect(writes).toEqual([2]);
 
   first.reject({ kind: "storageUnavailable" });
@@ -88,32 +110,19 @@ test("scope saves run in choice order and only the newest reads the stored value
   await client.getQueryCache().find({ queryKey: preferencesQuery.queryKey })?.promise;
   expect(reads).toBe(1);
   expect(shown(client)).toBe(3);
-  client.clear();
-});
-
-test("a refused newest save restores the stored scope and asks the view to reload", async () => {
-  handle = async () => {
-    throw { kind: "storageUnavailable", message: "The settings file is read-only." };
-  };
-  const client = clientShowing(1);
-  const restored = deferred<void>();
-  setAccountScope(client, null, () => restored.resolve());
-  expect(shown(client)).toBeNull();
-
-  await restored.promise;
-  expect(shown(client)).toBe(1);
+  expect(router.destinations).toEqual([
+    { to: "/drafts", search: { account: 2 } },
+    { to: "/", search: { account: 3 } },
+  ]);
   client.clear();
 });
 
 test("an older navigation failing after a newer one does not undo the newer scope", async () => {
   const client = clientShowing(1);
   const older = deferred<void>();
-  const router = {
-    navigate: mock(({ search }: { search: { account?: number } }) =>
-      search.account === 2 ? older.promise : Promise.resolve(),
-    ),
-    invalidate: async () => undefined,
-  };
+  const router = routerWith(({ search }) =>
+    search.account === 2 ? older.promise : Promise.resolve(),
+  );
   const olderNavigation = navigateAccountScope(client, 2, router);
   await navigateAccountScope(client, 3, router);
 
@@ -125,23 +134,49 @@ test("an older navigation failing after a newer one does not undo the newer scop
   client.clear();
 });
 
-test("a refused account choice returns the address to the stored account", async () => {
-  handle = async () => {
-    throw { kind: "storageUnavailable", message: "The settings file is read-only." };
-  };
-  const client = clientShowing(1);
-  const returned = deferred<void>();
-  const router = {
-    navigate: mock(async (_options: { search: { account?: number } }) => undefined),
-    invalidate: mock(async () => returned.resolve()),
-  };
-  await navigateAccountScope(client, 2, router);
+test("a refused choice returns to the stored account on the screen it was made for", async () => {
+  handle = refuse;
+  for (const screen of ["/", "/drafts"] as const) {
+    for (const [before, chosen] of [
+      [1, 2],
+      [1, null],
+      [null, 2],
+    ] as const) {
+      stored = before;
+      const client = clientShowing(before);
+      const router = routerWith();
+      await navigateAccountScope(client, chosen, router, screen);
+      await settle();
+      expect(router.destinations).toEqual([
+        { to: screen, search: chosen === null ? {} : { account: chosen } },
+        { to: screen, search: before === null ? {} : { account: before } },
+      ]);
+      expect(shown(client)).toBe(before);
+      client.clear();
+    }
+  }
+});
 
-  await returned.promise;
-  expect(router.navigate.mock.calls.map(([options]) => options.search)).toEqual([
-    { account: 2 },
-    { account: 1 },
-  ]);
-  expect(shown(client)).toBe(1);
+test("a failed navigation whose earlier choice cannot be stored again opens what is stored", async () => {
+  const client = clientShowing(1);
+  handle = async (_command, args) => {
+    if (args?.accountId === 1) {
+      return refuse("set_last_viewed_account");
+    }
+    stored = args?.accountId ?? null;
+    return null;
+  };
+  let failures = 0;
+  const router = routerWith(async () => {
+    if (failures++ === 0) {
+      throw new Error("navigation interrupted");
+    }
+  });
+  await expect(navigateAccountScope(client, 2, router)).rejects.toThrow("navigation interrupted");
+  await settle();
+  expect(writes).toEqual([2, 1]);
+  expect(shown(client)).toBe(2);
+  expect(router.destinations.at(-1)).toEqual({ to: "/", search: { account: 2 } });
+  expect(router.destinations).toHaveLength(2);
   client.clear();
 });
