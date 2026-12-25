@@ -5,6 +5,7 @@ import { useState } from "react";
 import { setAccountScope } from "../../lib/account-scope";
 import { describeError } from "../../lib/error";
 import { accountsQuery, cancelConnectAccount } from "../../lib/mail";
+import type { Account } from "../../lib/tauri/generated/bindings";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useConnectAccount } from "../accounts/hooks/use-connect-account";
 import { AccountIdentityDialog } from "../accounts/identity-dialog";
@@ -45,15 +46,7 @@ export function ConnectAccount() {
 
   const named = accounts.find((account) => account.id === naming);
   if (naming !== null && named) {
-    return (
-      <AccountIdentityDialog
-        account={named}
-        onClose={() => {
-          setAccountScope(queryClient, named.id);
-          finish(named.id);
-        }}
-      />
-    );
+    return <NameConnectedAccount account={named} />;
   }
 
   return (
@@ -71,5 +64,22 @@ export function ConnectAccount() {
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** The last step for a new account: name it, then show its Inbox with the sidebar on it. */
+export function NameConnectedAccount({ account }: { account: Account }) {
+  const overlays = useOverlays();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  return (
+    <AccountIdentityDialog
+      account={account}
+      onClose={() => {
+        setAccountScope(queryClient, account.id);
+        overlays.close();
+        void navigate({ to: "/", search: { account: account.id } });
+      }}
+    />
   );
 }
