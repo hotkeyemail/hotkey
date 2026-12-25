@@ -6,6 +6,11 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.29.3
+
+- Fixed the Inbox briefly showing the previous account after you switched to another one.
+- Fixed leaving Settings losing the list, search or unread filter it was opened from.
+
 ## 0.29.2
 
 - Fixed undoing one sent message also closing the notification and Undo of another message you had just sent.
