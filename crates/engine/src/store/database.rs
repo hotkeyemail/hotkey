@@ -18,6 +18,11 @@ use sqlx::{
 use tokio::sync::Mutex;
 
 const READER_LIMIT: u32 = 2;
+/// Per-reader SQLite page cache budget in KiB (negative values denote KiB in
+/// `PRAGMA cache_size`). 16 MiB per reader (32 MiB ceiling across the two
+/// readers) keeps hot index pages resident for large mailboxes while keeping
+/// multi-account RSS bounded.
+const READER_CACHE_SIZE_KIB: i32 = -16_384;
 pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// An open database: the single writer and the read-only pool.
@@ -194,9 +199,11 @@ impl Error for NonUtf8Path {}
 /// A migration that fails leaves the database at its previous version, because
 /// each migration is one transaction.
 ///
-/// Writes use WAL with `synchronous=FULL` and `fullfsync`: a write is only
-/// acknowledged once SQLite reports it durable. These settings are not relaxed
-/// for speed. Use an application-owned directory, never a user-supplied path.
+/// Writes use WAL with `synchronous=FULL`, `fullfsync`, and `foreign_keys=ON`:
+/// a write is only acknowledged once SQLite reports it durable. These settings
+/// are not relaxed for speed. Reader connections add a bounded page cache and
+/// in-memory temporary storage without altering durability settings. Use an
+/// application-owned directory, never a user-supplied path.
 ///
 /// # Errors
 /// Returns `OpenError` if the directory or database cannot be prepared or a
@@ -216,6 +223,7 @@ pub async fn open(
     let options = SqliteConnectOptions::new()
         .filename(&database_path)
         .create_if_missing(true)
+        .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Full)
         .pragma("fullfsync", "ON")
@@ -228,9 +236,18 @@ pub async fn open(
     run_migrations(migrator, &mut writer)
         .await
         .map_err(migration_error)?;
+    // Keep reader temp B-trees (sorts, window functions, distinct counts) in
+    // memory, and leave `mmap_size` disabled (0) so read I/O errors or file
+    // truncation return SQLite errors instead of raising SIGBUS or holding OS
+    // file mappings open across account removal.
+    let reader_options = options
+        .create_if_missing(false)
+        .read_only(true)
+        .pragma("cache_size", READER_CACHE_SIZE_KIB.to_string())
+        .pragma("temp_store", "MEMORY");
     let readers = SqlitePoolOptions::new()
         .max_connections(READER_LIMIT)
-        .connect_with(options.create_if_missing(false).read_only(true))
+        .connect_with(reader_options)
         .await
         .map_err(open_error)?;
     Ok(Database {
@@ -425,6 +442,87 @@ mod tests {
                 format!("{DATABASE}.backup-v4")
             ]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn writer_preserves_durability_and_foreign_key_pragmas() -> TestResult {
+        let directory = DisposableDirectory::new("writer-pragmas")?;
+        let v1 = migrator(&directory, "v1", &[(1, CREATE_NOTES)]).await?;
+        let database = open(&directory.0, DATABASE, &v1).await?;
+        let mut writer = database.writer.lock().await;
+
+        let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&mut *writer)
+            .await?;
+        let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+            .fetch_one(&mut *writer)
+            .await?;
+        let fullfsync: i64 = sqlx::query_scalar("PRAGMA fullfsync")
+            .fetch_one(&mut *writer)
+            .await?;
+        let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+            .fetch_one(&mut *writer)
+            .await?;
+
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+        assert_eq!(synchronous, 2, "synchronous must stay FULL");
+        assert_eq!(fullfsync, 1, "fullfsync must stay ON");
+        assert_eq!(foreign_keys, 1, "foreign_keys must stay ON");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn readers_configure_memory_pragmas_and_stay_read_only() -> TestResult {
+        let directory = DisposableDirectory::new("reader-pragmas")?;
+        let v1 = migrator(&directory, "v1", &[(1, CREATE_NOTES)]).await?;
+        let database = open(&directory.0, DATABASE, &v1).await?;
+
+        // Acquire every connection the pool allows so we verify pool-wide setup.
+        let mut connections = Vec::new();
+        for _ in 0..READER_LIMIT {
+            connections.push(database.readers.acquire().await?);
+        }
+
+        for connection in &mut connections {
+            let cache_size: i64 = sqlx::query_scalar("PRAGMA cache_size")
+                .fetch_one(&mut **connection)
+                .await?;
+            let temp_store: i64 = sqlx::query_scalar("PRAGMA temp_store")
+                .fetch_one(&mut **connection)
+                .await?;
+            let mmap_size: Option<i64> = sqlx::query_scalar("PRAGMA mmap_size")
+                .fetch_optional(&mut **connection)
+                .await?;
+            let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+                .fetch_one(&mut **connection)
+                .await?;
+            let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+                .fetch_one(&mut **connection)
+                .await?;
+            let fullfsync: i64 = sqlx::query_scalar("PRAGMA fullfsync")
+                .fetch_one(&mut **connection)
+                .await?;
+            let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+                .fetch_one(&mut **connection)
+                .await?;
+
+            assert_eq!(cache_size, i64::from(READER_CACHE_SIZE_KIB));
+            assert_eq!(temp_store, 2, "temp_store must be MEMORY");
+            assert_eq!(mmap_size.unwrap_or(0), 0, "mmap_size must remain disabled");
+            assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+            assert_eq!(synchronous, 2, "synchronous must stay FULL");
+            assert_eq!(fullfsync, 1, "fullfsync must stay ON");
+            assert_eq!(foreign_keys, 1, "foreign_keys must stay ON");
+
+            let write_attempt = sqlx::query("INSERT INTO notes (text) VALUES ('forbidden')")
+                .execute(&mut **connection)
+                .await;
+            assert!(
+                write_attempt.is_err(),
+                "reader connections must reject writes"
+            );
+        }
         Ok(())
     }
 }
