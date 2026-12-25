@@ -39,7 +39,9 @@ account the go-to commands open that account's mailbox with the fixed role (Rust
 list decides whether the account has it, and a missing one is explained, not guessed), and
 under All Accounts they open the merged role. Drafts are the exception: `goDrafts`
 opens the last-viewed account’s drafts, because merged drafts are not implemented. `switchAccount` (`Mod+Shift+O`) opens the next
-connected account's Inbox, or its drafts when Drafts is showing. `showAccount1` to
+connected account's Inbox, or its drafts when Drafts is showing, and the sidebar then lists that
+account. If that choice cannot be stored, the sidebar and the screen both return to the stored
+account, or to All Accounts. `showAccount1` to
 `showAccount9` (Option or Alt plus the digit) show the first to ninth account in the
 person's order and `showAllAccounts` (Option or Alt plus 0) shows All Accounts. They match the
 physical digit key, since Option plus a digit types a symbol on a Mac, never resolve in text

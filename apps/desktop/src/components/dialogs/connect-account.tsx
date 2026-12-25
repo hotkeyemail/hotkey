@@ -1,8 +1,8 @@
 import { Button, Dialog } from "@hotkey/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import { setAccountScope } from "../../lib/account-scope";
+import { navigateAccountScope } from "../../lib/account-scope";
 import { describeError } from "../../lib/error";
 import { accountsQuery, cancelConnectAccount } from "../../lib/mail";
 import type { Account } from "../../lib/tauri/generated/bindings";
@@ -70,15 +70,14 @@ export function ConnectAccount() {
 /** The last step for a new account: name it, then show its Inbox with the sidebar on it. */
 export function NameConnectedAccount({ account }: { account: Account }) {
   const overlays = useOverlays();
-  const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   return (
     <AccountIdentityDialog
       account={account}
       onClose={() => {
-        setAccountScope(queryClient, account.id);
         overlays.close();
-        void navigate({ to: "/", search: { account: account.id } });
+        navigateAccountScope(queryClient, account.id, router).catch(() => undefined);
       }}
     />
   );
