@@ -2,9 +2,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@hotkey/ui";
 import { Link } from "@tanstack/react-router";
 import { summarizeStandings } from "../../lib/account-standing";
 import type { Account } from "../../lib/tauri/generated/bindings";
+import { useSettingsAddress } from "../settings/hooks/use-settings-address";
 import { useAccountStandings } from "./hooks/use-standings";
 
 export function SidebarStatusLine({ accounts }: { accounts: Account[] }) {
+  const settingsAddress = useSettingsAddress();
   const standings = useAccountStandings(accounts);
   if (accounts.length === 0) {
     return null;
@@ -15,7 +17,7 @@ export function SidebarStatusLine({ accounts }: { accounts: Account[] }) {
   const settingsLink = (
     <Link
       to="/settings"
-      search={({ account, mailbox }) => ({ account, mailbox, section: "accounts" })}
+      search={settingsAddress({ section: "accounts" })}
       className="status-line"
       data-tone={summary.tone}
       aria-label={`${summary.text}. Open account settings.`}

@@ -1,6 +1,7 @@
 import { Button, buttonVariants } from "@hotkey/ui";
 import { SettingsIcon, SideBarIcon, SidebarUnfoldIcon } from "@hotkey/ui/icons";
 import { Link } from "@tanstack/react-router";
+import { useSettingsAddress } from "../settings/hooks/use-settings-address";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 export const MIN_SIDEBAR_WIDTH = 164;
@@ -28,18 +29,13 @@ export function SidebarToggle({ hidden, onToggle }: { hidden: boolean; onToggle:
   );
 }
 
-export function SidebarSettingsLink({
-  accountId,
-  mailbox,
-}: {
-  accountId: number | null;
-  mailbox: number | undefined;
-}) {
+export function SidebarSettingsLink() {
+  const settingsAddress = useSettingsAddress();
   const shortcut = useShortcuts().label("settings");
   return (
     <Link
       to="/settings"
-      search={{ account: accountId ?? undefined, mailbox }}
+      search={settingsAddress()}
       className={buttonVariants({
         variant: "ghost-translucent",
         size: "icon-sm",

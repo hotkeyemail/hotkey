@@ -8,14 +8,12 @@ import {
 } from "@hotkey/ui";
 import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
+import { Outlet, useMatches } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { appInfoQuery } from "../../lib/preferences";
 import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
-import { viewedList } from "../../lib/viewed-list";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
-import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { Dialogs } from "../dialogs";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
@@ -32,6 +30,7 @@ import {
 } from "../sidebar";
 import { AppToaster } from "./app-toaster";
 import { AttentionIndicator } from "./attention-indicator";
+import { useCurrentView } from "./hooks/use-current-view";
 import { useSetDownloadsPaused } from "./hooks/use-set-downloads-paused";
 import { useSyncNow } from "./hooks/use-sync-now";
 import { ResizeHandle } from "./resize-handle";
@@ -43,8 +42,6 @@ import {
   SidebarSettingsLink,
   SidebarToggle,
 } from "./sidebar-controls";
-
-const Route = getRouteApi("/_app");
 
 export function AppShell() {
   const [sidebarHidden, setSidebarHidden] = useState(false);
@@ -62,10 +59,8 @@ export function AppShell() {
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
-  const search = Route.useSearch();
-  const viewed = useViewedAccount();
-  const { scope } = viewed;
-  const accountId = viewed.accountId ?? null;
+  const { scope, accountId: viewedAccountId, list } = useCurrentView();
+  const accountId = viewedAccountId ?? null;
   const shortcuts = useShortcuts();
   useShortcutActions([["toggleSidebar", { run: toggleSidebar }]]);
   const syncNow = useSyncNow();
@@ -109,12 +104,13 @@ export function AppShell() {
       },
     ],
   ]);
-  const pathname = useLocation().pathname;
+  // The screen shown, not the address: the address names the next screen while it still loads.
+  const screen = useMatches({ select: (matches) => matches.at(-1)?.routeId });
   const view: SidebarView = {
     accountId,
-    list: pathname === "/" ? viewedList(viewed, search) : null,
-    inDrafts: pathname === "/drafts",
-    inOutbox: pathname === "/outbox",
+    list: screen === "/_app/" ? list : null,
+    inDrafts: screen === "/_app/drafts",
+    inOutbox: screen === "/_app/outbox",
   };
   return (
     <div
@@ -158,7 +154,7 @@ export function AppShell() {
               <div className="build-label">
                 <span>{appInfo.data ? `${appInfo.data.version} Preview` : null}</span>
                 <UpdateIndicator />
-                <SidebarSettingsLink accountId={accountId} mailbox={search.mailbox} />
+                <SidebarSettingsLink />
               </div>
             </SidebarFooter>
           </Sidebar>

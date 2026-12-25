@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { resolveScope } from "../../lib/account-scope";
+import type { AccountScope } from "../../lib/account-scope";
 import {
   chosenChangeKey,
   isListEmpty,
@@ -20,6 +20,7 @@ import {
   type ListScope,
   listEntryOf,
 } from "../../lib/conversations";
+import { isMergedList, listTitle, moveSource } from "../../lib/current-view";
 import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
 import type { RowModifiers } from "../../lib/list-step";
@@ -31,7 +32,6 @@ import { sendHandoff } from "../../lib/send-handoff";
 import type { CommandId } from "../../lib/shortcuts";
 import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { undoOffer } from "../../lib/undo-offer";
-import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
@@ -39,7 +39,7 @@ import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { useListNavigation } from "../list-navigation/hooks/use-list-navigation";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useCurrentView } from "../shell/hooks/use-current-view";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import {
@@ -86,10 +86,12 @@ const noMailboxes: Mailbox_Serialize[] = [];
 const usedAlerts = new Set<string>();
 
 export function InboxRoute() {
-  const page = Route.useLoaderData();
+  const { unavailableList } = Route.useLoaderData();
+  const { q: searchText, unread: unreadOnly = false } = Route.useSearch();
+  const { scope, accountId, list } = useCurrentView();
   const alert = useLocation({ select: (location) => location.state.inboxAlert });
   const overlays = useOverlays();
-  if (page === null) {
+  if (accountId === undefined || list === null) {
     return (
       <main className="empty-state">
         <h1>No account connected</h1>
@@ -98,23 +100,28 @@ export function InboxRoute() {
       </main>
     );
   }
-  if (page.mailUnavailable) {
-    return <MailboxUnavailable accountId={page.accountId} />;
+  const listKey = JSON.stringify(list);
+  // The router keeps an address's earlier answer, which can be about another account's list.
+  if (unavailableList !== null && JSON.stringify(unavailableList) === listKey) {
+    return <MailboxUnavailable accountId={accountId} />;
   }
   return (
     <Inbox
-      key={JSON.stringify(page.list)}
+      key={listKey}
       alert={alert}
-      accountId={page.accountId}
-      list={page.list}
-      searchText={page.searchText}
-      unreadOnly={page.unreadOnly}
+      scope={scope}
+      accountId={accountId}
+      list={list}
+      searchText={searchText}
+      unreadOnly={unreadOnly}
     />
   );
 }
 
 type InboxProps = {
   alert: InboxAlert | undefined;
+  /** Which mail the sidebar lists. */
+  scope: AccountScope;
   /**
    * The account the view is anchored to: the one whose mailboxes name the view. A merged view
    * searches every account instead. Every conversation still acts on its own account.
@@ -137,8 +144,7 @@ const emptyListing: Listing = {
   newer: null,
 };
 
-function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
-  const { stored } = useUiPreferences();
+function Inbox({ alert, scope, accountId, list, searchText, unreadOnly }: InboxProps) {
   const overlays = useOverlays();
   const queryClient = useQueryClient();
   const composer = useComposerControls();
@@ -148,10 +154,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const inReminders = list.kind === "reminders";
   const searching = searchText !== undefined;
   const title = searching ? "Search" : listTitle(list, mailboxes);
-  const accountScope = resolveScope(
-    accounts.map((item) => item.id),
-    stored.values.lastViewedAccountId,
-  );
   const conversationList = useConversationList(list, unreadOnly, !searching);
   const search = useSearchResults(searchScope(merged, accountId), searchText, unreadOnly);
   const inbox = searching ? search.query : conversationList.query;
@@ -592,7 +594,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             page={page}
             title={title}
             accounts={accounts}
-            scope={merged ? accountScope : { kind: "account", accountId }}
+            scope={merged ? scope : { kind: "account", accountId }}
             account={merged ? { label: "All accounts" } : account}
             entries={entries}
             selected={open}

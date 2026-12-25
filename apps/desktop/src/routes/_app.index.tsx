@@ -1,13 +1,17 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
-import { loadViewedAccount } from "../lib/account-scope";
 import { conversationListQuery, type ListScope, threadKey } from "../lib/conversations";
+import {
+  isMergedList,
+  type ListAddress,
+  listAddressFromParams,
+  loadCurrentView,
+  rememberViewedAccount,
+} from "../lib/current-view";
 import { isMailboxUnavailable } from "../lib/error";
 import { mailboxesQuery } from "../lib/mailboxes";
-import { searchQuery, searchScope, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
-import { rememberViewedAccount } from "../lib/viewed-account";
-import { isMergedList, viewedList } from "../lib/viewed-list";
+import { searchQuery, searchScope } from "../lib/search";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -15,11 +19,7 @@ declare module "@tanstack/history" {
   }
 }
 
-type InboxSearch = {
-  /** Search text. While present the screen shows search results, not a mailbox page. */
-  q?: string;
-  /** Lists only unread messages, in the mailbox or in the search results. */
-  unread?: true;
+type InboxSearch = ListAddress & {
   /** A conversation to select, by thread, in the account named beside it. Set by a clicked alert. */
   thread?: number;
 };
@@ -47,8 +47,7 @@ async function readListUnlessUnavailable(
 
 export const Route = createFileRoute("/_app/")({
   validateSearch: (search: Record<string, unknown>): InboxSearch => ({
-    q: searchTextFromParam(search.q),
-    unread: unreadOnlyFromParam(search.unread),
+    ...listAddressFromParams(search),
     thread:
       typeof search.thread === "number" && Number.isSafeInteger(search.thread) && search.thread > 0
         ? search.thread
@@ -64,6 +63,8 @@ export const Route = createFileRoute("/_app/")({
     thread: search.thread,
     unread: search.unread === true,
   }),
+  // Warms what the screen reads. The screen works its list out itself, because the router keeps
+  // an address's answer and what the address shows can change meanwhile.
   loader: async ({ deps, context: { queryClient }, location, preload }) => {
     if (!preload && deps.account !== undefined && deps.thread !== undefined) {
       throw redirect({
@@ -79,22 +80,18 @@ export const Route = createFileRoute("/_app/")({
         },
       });
     }
-    const viewed = await loadViewedAccount(queryClient, deps.account);
-    const { accountId } = viewed;
-    const list = viewedList(viewed, deps);
+    const view = await loadCurrentView(queryClient, deps);
+    const { accountId, list } = view;
     if (accountId === undefined || list === null) {
-      return null;
+      return { unavailableList: null };
     }
-    const merged = isMergedList(list);
-    if (!merged) {
-      rememberViewedAccount(queryClient, accountId);
-    }
+    rememberViewedAccount(queryClient, view);
     const mailboxes = queryClient.prefetchQuery(mailboxesQuery(accountId));
     let mailAvailable = true;
     if (deps.q !== undefined) {
       await Promise.all([
         queryClient.prefetchInfiniteQuery(
-          searchQuery(searchScope(merged, accountId), deps.q, deps.unread),
+          searchQuery(searchScope(isMergedList(list), accountId), deps.q, deps.unread),
         ),
         mailboxes,
       ]);
@@ -105,13 +102,7 @@ export const Route = createFileRoute("/_app/")({
       ]);
       mailAvailable = available;
     }
-    return {
-      accountId,
-      list,
-      searchText: deps.q,
-      unreadOnly: deps.unread,
-      mailUnavailable: !mailAvailable,
-    };
+    return { unavailableList: mailAvailable ? null : list };
   },
   component: InboxRoute,
 });

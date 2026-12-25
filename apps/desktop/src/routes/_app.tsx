@@ -6,11 +6,9 @@ import { OverlaysProvider } from "../components/dialogs/provider";
 import { FolderWorkflowProvider } from "../components/folders/provider";
 import { AppShell } from "../components/shell/app-shell";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
-import { type UnifiedRole, unifiedFromParam } from "../lib/conversations";
+import { listSearchFromParams } from "../lib/current-view";
 import { notificationSearch, observeNotificationOpened } from "../lib/desktop-integration";
-import { categoryFromParam, type FolderCategory, folderPathFromParam } from "../lib/folders";
 import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
-import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
 import { shortcutConfigQuery } from "../lib/shortcuts";
 import { invalidateSyncSnapshots } from "../lib/sync";
@@ -37,26 +35,7 @@ async function isAccountMissing(queryClient: QueryClient, accountId: number): Pr
 
 /** Pathless layout that owns the mail shell, its shared data and the account/mailbox search. */
 export const Route = createFileRoute("/_app")({
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {
-    account?: number;
-    mailbox?: number;
-    folder?: string;
-    category?: FolderCategory;
-    unified?: UnifiedRole;
-  } => ({
-    unified: unifiedFromParam(search.unified),
-    account:
-      typeof search.account === "number" &&
-      Number.isSafeInteger(search.account) &&
-      search.account > 0
-        ? search.account
-        : undefined,
-    mailbox: mailboxIdFromSearch(search.mailbox),
-    folder: folderPathFromParam(search.folder),
-    category: categoryFromParam(search.category),
-  }),
+  validateSearch: listSearchFromParams,
   beforeLoad: async ({ context: { queryClient }, location, search }) => {
     if (!isOnboardingComplete()) {
       const accounts = await queryClient.fetchQuery(accountsQuery).catch(() => undefined);

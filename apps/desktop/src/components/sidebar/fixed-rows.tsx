@@ -9,9 +9,9 @@ import {
   unreadCountOf,
   unreadCountsQuery,
 } from "../../lib/conversations";
+import { mergedRoleOf } from "../../lib/current-view";
 import { mailboxesQuery, showsUnreadCount } from "../../lib/mailboxes";
 import type { Account, MailboxRole } from "../../lib/tauri/generated/bindings";
-import { mergedRoleOf } from "../../lib/viewed-list";
 import { SidebarOutboxRow } from "./outbox-row";
 import { SidebarRemindersRow } from "./reminders-row";
 import { type FixedRole, fixedRoles, rows } from "./role-icons";

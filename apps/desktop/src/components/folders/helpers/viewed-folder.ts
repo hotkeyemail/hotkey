@@ -1,6 +1,6 @@
 import type { ListScope } from "../../../lib/conversations";
+import { isMergedList } from "../../../lib/current-view";
 import type { FolderNode } from "../../../lib/folders";
-import { isMergedList } from "../../../lib/viewed-list";
 
 /**
  * Whether the list on screen is this folder's, by its mailbox or, without one, by its path.
