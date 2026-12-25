@@ -2,10 +2,16 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
 import { conversationListQuery, type ListScope, threadKey } from "../lib/conversations";
-import { isMergedList, loadCurrentView, rememberViewedAccount } from "../lib/current-view";
+import {
+  isMergedList,
+  type ListAddress,
+  listAddressFromParams,
+  loadCurrentView,
+  rememberViewedAccount,
+} from "../lib/current-view";
 import { isMailboxUnavailable } from "../lib/error";
 import { mailboxesQuery } from "../lib/mailboxes";
-import { searchQuery, searchScope, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
+import { searchQuery, searchScope } from "../lib/search";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -13,11 +19,7 @@ declare module "@tanstack/history" {
   }
 }
 
-type InboxSearch = {
-  /** Search text. While present the screen shows search results, not a mailbox page. */
-  q?: string;
-  /** Lists only unread messages, in the mailbox or in the search results. */
-  unread?: true;
+type InboxSearch = ListAddress & {
   /** A conversation to select, by thread, in the account named beside it. Set by a clicked alert. */
   thread?: number;
 };
@@ -45,8 +47,7 @@ async function readListUnlessUnavailable(
 
 export const Route = createFileRoute("/_app/")({
   validateSearch: (search: Record<string, unknown>): InboxSearch => ({
-    q: searchTextFromParam(search.q),
-    unread: unreadOnlyFromParam(search.unread),
+    ...listAddressFromParams(search),
     thread:
       typeof search.thread === "number" && Number.isSafeInteger(search.thread) && search.thread > 0
         ? search.thread
