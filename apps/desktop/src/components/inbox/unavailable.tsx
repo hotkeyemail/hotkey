@@ -3,6 +3,7 @@ import { ErrorIcon } from "@hotkey/ui/icons";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { describeTransportError } from "../../lib/error";
+import { useSettingsAddress } from "../settings/hooks/use-settings-address";
 import { RouteState } from "../shell/route-state";
 
 /**
@@ -12,6 +13,7 @@ import { RouteState } from "../shell/route-state";
  */
 export function MailboxUnavailable({ accountId }: { accountId: number }) {
   const router = useRouter();
+  const settingsAddress = useSettingsAddress();
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -43,7 +45,12 @@ export function MailboxUnavailable({ accountId }: { accountId: number }) {
       </Button>
       <Button
         variant="outline"
-        render={<Link to="/settings" search={{ section: "accounts", account: accountId }} />}
+        render={
+          <Link
+            to="/settings"
+            search={settingsAddress({ section: "accounts", account: accountId })}
+          />
+        }
       >
         Account settings
       </Button>

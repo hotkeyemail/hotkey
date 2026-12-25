@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DesktopTransportError, describeDeveloperError, describeError } from "../../lib/error";
 import { dialogOf } from "../../lib/overlays";
@@ -20,6 +20,8 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useOpenDialog } from "../dialogs/hooks/use-open-dialog";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
+import { settingsSearchFromParams } from "../settings/helpers/settings-address";
+import { useSettingsAddress } from "../settings/hooks/use-settings-address";
 import { useCurrentView } from "../shell/hooks/use-current-view";
 import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { ShortcutContext } from "./context";
@@ -33,7 +35,6 @@ import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-
 import { useMailNavigation } from "./hooks/use-mail-navigation";
 import { useSaveShortcuts } from "./hooks/use-save-shortcuts";
 
-const appRoute = getRouteApi("/_app");
 const NOTICE_TOAST_ID = "shortcut-notice";
 const PENDING_TOAST_ID = "shortcut-pending";
 
@@ -42,12 +43,12 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const openDialog = useOpenDialog();
   const composer = useComposerControls();
   const storedShortcuts = useQuery(shortcutConfigQuery);
-  const search = appRoute.useSearch();
   const { scope, accountId: shownAccountId } = useCurrentView();
   const accountId = shownAccountId ?? null;
   const navigate = useNavigate();
   const navigation = useMailNavigation(accountId, scope);
   const location = useLocation();
+  const settingsAddress = useSettingsAddress();
   const config: Config = storedShortcuts.data?.config ?? defaults;
   const [saveIssues, setSaveIssues] = useState<string[] | null>(null);
   const issues =
@@ -95,24 +96,14 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     openPalette: () => overlays.open({ kind: "palette", pages: ["commands"] }),
     openShortcutHelp: () => overlays.open({ kind: "shortcutHelp" }),
     closeOverlay: overlays.close,
-    openSettings: () =>
-      navigate({
-        to: "/settings",
-        search: { account: accountId ?? undefined, mailbox: search.mailbox },
-      }),
+    openSettings: () => navigate({ to: "/settings", search: settingsAddress() }),
     leaveSettings: () =>
-      navigate({
-        to: "/",
-        search: { account: accountId ?? undefined, mailbox: search.mailbox },
-      }),
+      navigate({ to: "/", search: settingsSearchFromParams(location.search).returnTo ?? {} }),
     navigateMail: navigation.run,
     startMessage: composer.startNewMessage,
     checkForUpdates: async () => {
       await commands.checkForUpdates();
-      await navigate({
-        to: "/settings",
-        search: { section: "general", account: accountId ?? undefined },
-      });
+      await navigate({ to: "/settings", search: settingsAddress({ section: "general" }) });
     },
     openDeveloperTools: async () => {
       const result = await commands.openDeveloperTools();

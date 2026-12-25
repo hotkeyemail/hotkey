@@ -97,6 +97,8 @@ const { createAppRouter } = await import("./router");
 const { createQueryClient } = await import("../lib/query");
 const { completeOnboarding } = await import("../lib/onboarding");
 const { navigateAccountScope } = await import("../lib/account-scope");
+const { accountsQuery } = await import("../lib/mail");
+const { attentionQuery } = await import("../lib/attention");
 const { toastManager } = await import("../lib/toasts");
 const { UiPreferencesProvider } = await import("../components/preferences/provider");
 const { OverlaysProvider } = await import("../components/dialogs/provider");
@@ -228,6 +230,129 @@ async function openApp(path: string) {
   };
   return app;
 }
+type App = Awaited<ReturnType<typeof openApp>>;
+
+const command = (id: CommandId) => async (app: App) => {
+  app.run(id);
+  await app.arriveAt("/settings");
+};
+const waysIn: [string, (app: App) => Promise<void>][] = [
+  ["the settings command", command("settings")],
+  ["the check for updates command", command("checkForUpdates")],
+  ["the sidebar button", (app) => app.follow("Settings")],
+  ["the sidebar's account status", (app) => app.follow("2 accounts connected")],
+  [
+    "the notice about failed changes",
+    async (app) => {
+      await app.queryClient.ensureQueryData(attentionQuery);
+      await app.follow("1 item needs attention");
+    },
+  ],
+];
+
+async function leaveSettings(app: App) {
+  app.run("exitSettings");
+  await app.arriveAt("/");
+}
+
+describe("leaving Settings", () => {
+  for (const [way, enter] of waysIn) {
+    test(`returns to All inboxes after ${way}`, async () => {
+      const app = await openApp("/");
+      const before = app.screen();
+      expect(before).toMatchObject({ title: "All inboxes", marked: "Inbox" });
+
+      await enter(app);
+      expect(app.router.state.location.pathname).toBe("/settings");
+      expect(app.router.state.location.search.account).toBeUndefined();
+      await leaveSettings(app);
+
+      expect(app.address()).toBe("/");
+      expect(app.screen()).toEqual(before);
+    });
+
+    test(`returns to the Inbox the sidebar lists after ${way} in Drafts or the Outbox`, async () => {
+      for (const path of ["/drafts?account=2", "/outbox?account=2"]) {
+        const app = await openApp(path);
+        await enter(app);
+        expect(app.router.state.location.search.account).toBe(2);
+        await leaveSettings(app);
+        expect(app.screen()).toMatchObject({ title: "All inboxes", sidebarLists: "All Accounts" });
+      }
+    });
+  }
+
+  for (const path of [
+    "/?account=2",
+    "/?account=2&mailbox=11",
+    "/?account=2&folder=Clients",
+    "/?category=social",
+    "/?unified=sent",
+    "/?unified=reminders",
+    "/?unread=true",
+    "/?account=2&q=invoice&unread=true",
+    "/?q=invoice",
+  ]) {
+    test(`returns to ${path}`, async () => {
+      for (const [, enter] of waysIn) {
+        const app = await openApp(path);
+        const before = [app.address(), app.screen()];
+        await enter(app);
+        await leaveSettings(app);
+        expect([app.address(), app.screen()]).toEqual(before);
+      }
+    });
+  }
+
+  test("returns to the list after moving around in Settings and opening it again there", async () => {
+    const app = await openApp("/?unified=sent");
+    app.run("settings");
+    await app.arriveAt("/settings");
+    // The Viewed account choice and the section list both change this address in place.
+    await app.router.navigate({
+      to: "/settings",
+      search: (previous) => ({ ...previous, account: 2, section: "accounts" }),
+    });
+    await app.follow("2 accounts connected");
+    app.run("checkForUpdates");
+    await app.arriveAt("/settings", "general");
+    expect(app.router.state.location.search.account).toBe(2);
+
+    await leaveSettings(app);
+    expect(app.address()).toBe("/?unified=sent");
+  });
+
+  test("ignores a list to return to that is not one", async () => {
+    for (const returnTo of ["7", '{"account":-1,"mailbox":"x","unified":"nope","q":" "}']) {
+      const app = await openApp(`/settings?returnTo=${encodeURIComponent(returnTo)}`);
+      await leaveSettings(app);
+      expect(app.address()).toBe("/");
+    }
+  });
+
+  test("returns to the unavailable account's Inbox", async () => {
+    mailUnavailable = true;
+    const app = await openApp("/?account=2");
+    expect(app.screen().unavailable).toBe(true);
+    await app.follow("Account settings");
+    expect(app.router.state.location.search).toMatchObject({ account: 2, section: "accounts" });
+    await leaveSettings(app);
+    expect(app.address()).toBe("/?account=2");
+  });
+
+  test("returns to the Inbox the sidebar lists once the list's account was removed", async () => {
+    const app = await openApp("/?account=2&mailbox=11");
+    app.run("settings");
+    await app.arriveAt("/settings");
+    secondAccountRemoved = true;
+    await app.queryClient.invalidateQueries({ queryKey: accountsQuery.queryKey });
+    await app.router.invalidate();
+
+    await leaveSettings(app);
+    expect(app.address()).toBe("/");
+    expect(app.screen()).toMatchObject({ title: "Inbox", account: "account-1@example.com" });
+  });
+});
 
 describe("returning to an address", () => {
   test("shows the account the sidebar lists now, not the one listed before", async () => {

@@ -48,15 +48,7 @@ export function GeneralSettings() {
             value={accountId}
             onValueChange={(value) => {
               if (value !== null) {
-                void navigate({
-                  // The mailbox and folder belong to the account shown until now.
-                  search: (previous) => ({
-                    ...previous,
-                    account: value,
-                    mailbox: undefined,
-                    folder: undefined,
-                  }),
-                });
+                void navigate({ search: (previous) => ({ ...previous, account: value }) });
               }
             }}
           >

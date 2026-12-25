@@ -8,7 +8,7 @@ import {
 } from "@hotkey/ui";
 import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Outlet, useMatches } from "@tanstack/react-router";
+import { Outlet, useMatches } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { appInfoQuery } from "../../lib/preferences";
 import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
@@ -43,8 +43,6 @@ import {
   SidebarToggle,
 } from "./sidebar-controls";
 
-const Route = getRouteApi("/_app");
-
 export function AppShell() {
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
@@ -61,7 +59,6 @@ export function AppShell() {
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
-  const search = Route.useSearch();
   const { scope, accountId: viewedAccountId, list } = useCurrentView();
   const accountId = viewedAccountId ?? null;
   const shortcuts = useShortcuts();
@@ -157,7 +154,7 @@ export function AppShell() {
               <div className="build-label">
                 <span>{appInfo.data ? `${appInfo.data.version} Preview` : null}</span>
                 <UpdateIndicator />
-                <SidebarSettingsLink accountId={accountId} mailbox={search.mailbox} />
+                <SidebarSettingsLink />
               </div>
             </SidebarFooter>
           </Sidebar>

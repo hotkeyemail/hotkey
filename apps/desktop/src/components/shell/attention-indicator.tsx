@@ -7,12 +7,14 @@ import {
   firstAccountNeedingAttention,
   totalAttention,
 } from "../../lib/attention";
+import { useSettingsAddress } from "../settings/hooks/use-settings-address";
 
 /**
  * A persistent notice, in the shell so it shows on every screen, while organizing changes or
  * outgoing messages need attention. It opens the first such account in Settings → Accounts.
  */
 export function AttentionIndicator() {
+  const settingsAddress = useSettingsAddress();
   const attention = useQuery(attentionQuery);
   const entries = attention.data ?? [];
   const accountId = firstAccountNeedingAttention(entries);
@@ -22,7 +24,7 @@ export function AttentionIndicator() {
       {accountId !== null && (
         <Link
           to="/settings"
-          search={{ section: "accounts" }}
+          search={settingsAddress({ section: "accounts" })}
           className="attention-indicator"
           aria-label={`${description}. Open account settings.`}
         >

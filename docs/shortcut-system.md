@@ -53,6 +53,11 @@ in Gmail and Outlook, context inbox) opens the palette on its Remind me page (pr
 The Drafts list shares its navigation and selection commands with the mail list, so
 they behave the same in both. Enter opens the focused draft.
 
+`settings` and every other way into Settings carry the whole address of the list on screen: its
+mailbox, folder, category or merged role, the search text and the unread filter. `exitSettings`
+returns to it, whatever account was viewed in Settings meanwhile. Settings opened from a screen that
+is not a list, such as Drafts, returns to the Inbox of what the sidebar lists.
+
 ## Command runtime
 
 The command runtime, `components/shortcuts/helpers/command-runtime.ts`, owns what each command is
