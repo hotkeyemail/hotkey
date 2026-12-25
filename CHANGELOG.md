@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.29.5
+
+- Unread badges and list totals now agree when a reminder sets a conversation aside, including while older mail is still downloading.
+
 ## 0.29.4
 
 - Fixed the sidebar and the message list showing different accounts when Next account, or connecting an account, could not save the switch.
