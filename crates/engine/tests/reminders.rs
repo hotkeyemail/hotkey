@@ -118,7 +118,6 @@ async fn the_inbox_badge_and_list_change_together_as_a_reminder_comes_and_goes()
     let change = engine.set_reminder(ACCOUNT, threads[1], 5_000, NOW).await?;
     assert_inbox_unread(engine, inbox, 2).await?;
 
-    // Undoing the reminder and setting it again.
     engine
         .restore_reminder(ACCOUNT, threads[1], change, NOW)
         .await?;
