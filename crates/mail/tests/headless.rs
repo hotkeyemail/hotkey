@@ -11,8 +11,8 @@ use hotkey_mail::{
     AuthorizationRequest, AuthorizedAccount, CredentialStore, IdentityProvider, LifecycleConfig,
     MailRuntime, ProviderError, ProviderFuture, Secret, StartupError, UnavailableProvider,
     engine::{
-        Draft, NewMailbox, NewMessage, PageRequest, ReplyHeaders, Role, account::ExternalIdentity,
-        mime::Address,
+        ConversationScope, Draft, NewMailbox, NewMessage, PageRequest, ReplyHeaders, Role,
+        account::ExternalIdentity, mime::Address,
     },
 };
 
@@ -223,7 +223,13 @@ async fn a_headless_client_reopens_the_same_profile_and_reads_its_mail_and_draft
     assert_eq!(
         reopened
             .engine()
-            .inbox(account, PageRequest::newest(1)?)
+            .conversation_page(
+                ConversationScope::Mailbox {
+                    account,
+                    mailbox: None
+                },
+                PageRequest::newest(1)?
+            )
             .await?
             .total,
         1

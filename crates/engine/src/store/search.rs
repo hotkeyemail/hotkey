@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use sqlx::{Connection, SqliteConnection};
 
-use super::conversations::{ConversationRow, record_from_row};
+use super::conversations::{ConversationRow, query_conversation_rows, record_from_row};
 use super::mailboxes::role_mailboxes;
 use super::{AccountStore, ConversationRecord, StoreError, ids_json, open_writer};
 use crate::PageCursor;
@@ -1104,24 +1104,11 @@ async fn hydrate_conversations(
     winner_ids: &[i64],
 ) -> Result<Vec<ConversationRow>, StoreError> {
     let json = ids_json(winner_ids);
-    Ok(sqlx::query_as!(
-        ConversationRow,
-        r#"SELECT messages.message_id AS "message_id!", messages.thread_id,
-                  messages.received_at, messages.sender_name,
-                  messages.sender_address, messages.subject, messages.snippet,
-                  messages.body_complete, messages.unread,
-                  (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
-                   WHERE membership.message_id = messages.message_id)
-                      AS "mailbox_ids?: String",
-                  (SELECT COUNT(*) FROM messages AS sibling
-                   WHERE sibling.thread_id = messages.thread_id)
-                      AS "message_count!: i64",
-                  (SELECT COUNT(*) FROM messages AS sibling
-                   WHERE sibling.thread_id = messages.thread_id AND sibling.unread)
-                      AS "unread_count!: i64"
-           FROM json_each(?1) AS chosen
-           JOIN messages ON messages.message_id = chosen.value
-           ORDER BY messages.received_at DESC, messages.message_id DESC"#,
+    Ok(query_conversation_rows!(
+        "",
+        "FROM json_each(?1) AS chosen
+         JOIN messages ON messages.message_id = chosen.value
+         ORDER BY messages.received_at DESC, messages.message_id DESC",
         json
     )
     .fetch_all(reader)

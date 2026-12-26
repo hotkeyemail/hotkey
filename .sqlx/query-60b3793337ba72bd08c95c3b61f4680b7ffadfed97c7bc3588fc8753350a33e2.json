@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id, received_at,\n                  sender_name, sender_address, subject, snippet, body_complete, unread,\n                  (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                   WHERE membership.message_id = messages.message_id)\n                      AS \"mailbox_ids?: String\",\n                  (SELECT COUNT(*) FROM messages AS sibling\n                   WHERE sibling.thread_id = messages.thread_id)\n                      AS \"message_count!: i64\",\n                  (SELECT COUNT(*) FROM messages AS sibling\n                   WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n                      AS \"unread_count!: i64\"\n           FROM messages\n           WHERE messages.thread_id = ?\n           ORDER BY messages.received_at DESC, messages.message_id DESC\n           LIMIT 1",
+  "query": "\nSELECT messages.message_id AS \"message_id!\", messages.thread_id, messages.received_at,\n       messages.sender_name, messages.sender_address, messages.subject, messages.snippet,\n       messages.body_complete, messages.unread,\n       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n        WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id) AS \"message_count!: i64\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n           AS \"unread_count!: i64\"\nFROM messages\n         WHERE messages.thread_id = ?\n         ORDER BY messages.received_at DESC, messages.message_id DESC\n         LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -139,5 +139,5 @@
       false
     ]
   },
-  "hash": "571cb942ad529390f2e33b811c0b980c09d882704d3bad76913f3046d91b8114"
+  "hash": "60b3793337ba72bd08c95c3b61f4680b7ffadfed97c7bc3588fc8753350a33e2"
 }

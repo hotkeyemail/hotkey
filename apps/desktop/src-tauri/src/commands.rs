@@ -32,10 +32,6 @@ pub enum PagePosition {
     OlderThan {
         cursor: String,
     },
-    /// The previous page: messages newer than the cursor.
-    NewerThan {
-        cursor: String,
-    },
 }
 
 /// One mailbox of a message: who sent it, or who it went to. Personal data: no

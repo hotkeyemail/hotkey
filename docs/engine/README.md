@@ -403,8 +403,10 @@ are recorded in
   account close; see [ADR 0013](../adr/0013-storage-attachments-and-search.md)).
 - **Page queries:** conversation paging, totals, sparse labels, and per-mailbox
   unread counts read from the transactionally maintained `mailbox_conversations`
-  projection; message-level paging walks `messages` in arrival order and checks
-  membership per row, so each page costs the page rather than the mailbox.
+  projection. Lists start with the newest conversations. Each subsequent page
+  starts strictly after the last conversation on the previous page in descending
+  order of arrival time, account ID and message ID. New arrivals leave that
+  position unchanged. A single-account list rejects another account’s cursor.
 
 ## Scheduling, retries and failure states
 

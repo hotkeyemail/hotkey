@@ -2,8 +2,8 @@ mod common;
 
 use common::{TestEngine, TestResult, target};
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Error, Folder, MessageId, MessageTarget, Outcome,
-    PageRequest,
+    AccountId, Change, Command, ConversationPage, ConversationScope, Engine, Error, Folder,
+    MessageId, MessageTarget, Outcome, PageRequest,
 };
 
 /// Two accounts with distinct mail, like a personal and a work account.
@@ -15,18 +15,28 @@ async fn two_accounts() -> Result<TestEngine, Box<dyn std::error::Error>> {
         .await
 }
 
+/// The newest page of an Inbox, where each message is a conversation of its own.
+async fn inbox_page(engine: &Engine, account_id: u32) -> Result<ConversationPage, Error> {
+    let scope = ConversationScope::Mailbox {
+        account: AccountId(account_id),
+        mailbox: None,
+    };
+    engine
+        .conversation_page(scope, PageRequest::newest(3)?)
+        .await
+}
+
 async fn inbox_ids(engine: &Engine, account_id: u32) -> Result<Vec<u32>, Error> {
-    let page = engine
-        .inbox(AccountId(account_id), PageRequest::newest(3)?)
-        .await?;
-    Ok(page.messages.iter().map(|message| message.id.0).collect())
+    let page = inbox_page(engine, account_id).await?;
+    Ok(page
+        .conversations
+        .iter()
+        .map(|conversation| conversation.latest.id.0)
+        .collect())
 }
 
 async fn inbox_total(engine: &Engine, account_id: u32) -> Result<u32, Error> {
-    let page = engine
-        .inbox(AccountId(account_id), PageRequest::newest(1)?)
-        .await?;
-    Ok(page.total)
+    Ok(inbox_page(engine, account_id).await?.total)
 }
 
 /// Executes a command that must change state and returns its undo command.

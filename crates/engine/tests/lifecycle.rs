@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, SendBehavior, Shape};
-use common::{TestEngine, TestResult, profile};
+use common::{TestEngine, TestResult, inbox_messages, profile};
 use hotkey_engine::notification::{ChannelFuture, ChannelSignal, NotificationChannel};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
@@ -129,12 +129,7 @@ async fn eventually<Check: Future<Output = Result<bool, Box<dyn Error>>>>(
 }
 
 async fn inbox_count(test: &TestEngine) -> Result<usize, Box<dyn Error>> {
-    Ok(test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(50)?)
-        .await?
-        .messages
-        .len())
+    Ok(inbox_messages(&test.engine, ACCOUNT).await?.len())
 }
 
 async fn sent_count(test: &TestEngine) -> Result<usize, Box<dyn Error>> {
@@ -381,13 +376,13 @@ async fn a_later_send_failure_keeps_the_earlier_sent_copy() -> TestResult {
 }
 
 async fn archive_newest(test: &TestEngine) -> Result<(), Box<dyn Error>> {
-    let newest = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let messages = inbox_messages(&test.engine, ACCOUNT).await?;
     let outcome = test
         .engine
         .execute(Command {
             target: MessageTarget {
                 account_id: ACCOUNT,
-                message_id: newest.messages[0].id,
+                message_id: messages[0].id,
             },
             change: Change::Move(Folder::Archive),
         })

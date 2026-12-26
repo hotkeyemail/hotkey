@@ -4,12 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, profile, synthetic_message};
+use common::{TestEngine, TestResult, inbox_messages, profile, synthetic_message};
 use hotkey_engine::mime::Unsubscribe;
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Draft, Engine, MailboxId, NewMessage, OutgoingState, PageRequest, ReplyHeaders,
-    SyncSettings, ThreadId,
+    AccountId, Draft, Engine, MailboxId, NewMessage, OutgoingState, ReplyHeaders, SyncSettings,
+    ThreadId,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -107,12 +107,7 @@ async fn a_body_downloaded_by_sync_stores_its_unsubscribe_headers_across_a_resta
     test.engine
         .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
         .await?;
-    let id = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(10)?)
-        .await?
-        .messages[0]
-        .id;
+    let id = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
     let thread = thread_of(&test.engine, id).await?;
     let found = test.engine.thread_unsubscribe(ACCOUNT, thread).await?;
     assert_eq!(found, Some(one_click("https://lists.example.test/u/abc")));

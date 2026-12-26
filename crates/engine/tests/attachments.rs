@@ -8,12 +8,10 @@ use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
 use common::lane_probe::LaneProbe;
-use common::{TestEngine, TestResult, message_with_attachment, profile};
+use common::{TestEngine, TestResult, inbox_messages, message_with_attachment, profile};
 use hotkey_engine::budget::Lane;
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{
-    AccountId, Attachment, AttachmentId, Engine, Error, MessageId, PageRequest, SyncSettings,
-};
+use hotkey_engine::{AccountId, Attachment, AttachmentId, Engine, Error, MessageId, SyncSettings};
 
 const ACCOUNT: AccountId = AccountId(1);
 
@@ -49,9 +47,8 @@ async fn attachment_of(
     engine: &Engine,
     subject: &str,
 ) -> Result<Attachment, Box<dyn std::error::Error>> {
-    let page = engine.inbox(ACCOUNT, PageRequest::newest(100)?).await?;
-    let message = page
-        .messages
+    let message = inbox_messages(engine, ACCOUNT)
+        .await?
         .into_iter()
         .find(|message| message.subject == subject)
         .ok_or("message not found")?;

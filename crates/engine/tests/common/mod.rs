@@ -14,8 +14,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, MailboxId, MessageId, MessageTarget,
-    NewMailbox, NewMessage, ReplyHeaders, Role,
+    AccountId, AccountProfile, Capabilities, ConversationScope, Engine, Error, MailboxId, Message,
+    MessageId, MessageTarget, NewMailbox, NewMessage, PagePosition, PageRequest, ReplyHeaders,
+    Role,
 };
 
 pub type TestResult = Result<(), Box<dyn StdError>>;
@@ -82,6 +83,42 @@ pub fn label_mailboxes() -> Vec<NewMailbox> {
             ..NewMailbox::default()
         },
     ]
+}
+
+/// Every message in the account's Inbox, for tests about single messages.
+///
+/// They are read as the app reads them: every page of the conversation list, then each
+/// conversation. They keep the list's order, with the newest message of a conversation
+/// first. The list leaves out reminded conversations, so this does too.
+///
+/// # Errors
+/// Returns the engine's error when the list, a conversation or the mailboxes cannot be read.
+pub async fn inbox_messages(engine: &Engine, account: AccountId) -> Result<Vec<Message>, Error> {
+    let scope = ConversationScope::Mailbox {
+        account,
+        mailbox: None,
+    };
+    let mut messages = Vec::new();
+    let mut position = PagePosition::Newest;
+    loop {
+        let request = PageRequest::new(position, PageRequest::MAX_LIMIT)?;
+        let page = engine.conversation_page(scope, request).await?;
+        for conversation in &page.conversations {
+            let thread = engine.thread(account, conversation.thread_id).await?;
+            messages.extend(thread.into_iter().rev());
+        }
+        match page.older {
+            Some(older) => position = PagePosition::OlderThan(older),
+            None => break,
+        }
+    }
+    let mailboxes = engine.mailboxes(account).await?;
+    let inbox = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.role == Some(Role::Inbox))
+        .map(|mailbox| mailbox.id);
+    messages.retain(|message| inbox.is_some_and(|inbox| message.mailboxes.contains(&inbox)));
+    Ok(messages)
 }
 
 /// An engine whose accounts directory is deleted when this is dropped.

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id, messages.received_at,\n                  messages.sender_name, messages.sender_address, messages.subject, messages.snippet,\n                  messages.body_complete, messages.unread,\n                  (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                   WHERE membership.message_id = messages.message_id)\n                      AS \"mailbox_ids?: String\",\n                  (SELECT COUNT(*) FROM messages AS sibling\n                   WHERE sibling.thread_id = messages.thread_id)\n                      AS \"message_count!: i64\",\n                  (SELECT COUNT(*) FROM messages AS sibling\n                   WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n                      AS \"unread_count!: i64\"\n           FROM messages\n           WHERE messages.message_id IN (SELECT value FROM json_each(?))",
+  "query": "\nSELECT messages.message_id AS \"message_id!\", messages.thread_id, messages.received_at,\n       messages.sender_name, messages.sender_address, messages.subject, messages.snippet,\n       messages.body_complete, messages.unread,\n       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n        WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id) AS \"message_count!: i64\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n           AS \"unread_count!: i64\"\nFROM messages\n         WHERE messages.message_id IN (SELECT value FROM json_each(?))",
   "describe": {
     "columns": [
       {
@@ -139,5 +139,5 @@
       false
     ]
   },
-  "hash": "5e08b16e394d6fdb441ed8e0decab10ab94cddbabb077febf50b49b2ae4ac73c"
+  "hash": "665cfc0b553da1b18793ae9799c2d498c81f038a63b87ad0fce7b3108605506f"
 }

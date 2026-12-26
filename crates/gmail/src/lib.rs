@@ -1002,7 +1002,8 @@ mod tests {
     async fn engine_reads_gmail_through_initial_sync_backfill_and_history()
     -> Result<(), Box<dyn std::error::Error>> {
         use hotkey_engine::{
-            AccountId, AccountProfile, Engine, PageRequest, SyncCoverage, SyncSettings,
+            AccountId, AccountProfile, ConversationScope, Engine, PageRequest, SyncCoverage,
+            SyncSettings,
         };
 
         const LABELS: &str = r#"{"labels":[{"id":"INBOX","name":"Inbox"}]}"#;
@@ -1064,19 +1065,28 @@ mod tests {
             .await?;
         let updates = engine.subscribe_mail_changes();
 
+        // The provider keeps each message in a thread of its own.
+        let inbox = ConversationScope::Mailbox {
+            account,
+            mailbox: None,
+        };
         engine.synchronize_once(account, &gmail, settings).await?;
-        let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
-        assert_eq!(inbox.messages[0].subject, "Recent");
-        assert!(inbox.messages[0].body_complete);
-        assert_eq!(inbox.messages[1].subject, "Older");
-        assert!(!inbox.messages[1].body_complete);
+        let page = engine
+            .conversation_page(inbox, PageRequest::newest(5)?)
+            .await?;
+        assert_eq!(page.conversations[0].latest.subject, "Recent");
+        assert!(page.conversations[0].latest.body_complete);
+        assert_eq!(page.conversations[1].latest.subject, "Older");
+        assert!(!page.conversations[1].latest.body_complete);
         assert!(updates.has_changed()?);
 
         engine.synchronize_once(account, &gmail, settings).await?;
-        let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
+        let page = engine
+            .conversation_page(inbox, PageRequest::newest(5)?)
+            .await?;
         assert_eq!(
             engine
-                .message(account, inbox.messages[1].id)
+                .message(account, page.conversations[1].latest.id)
                 .await?
                 .body
                 .trim(),
@@ -1091,10 +1101,10 @@ mod tests {
             ..settings
         };
         engine.synchronize_once(account, &gmail, history).await?;
-        assert_eq!(
-            engine.inbox(account, PageRequest::newest(5)?).await?.total,
-            1
-        );
+        let page = engine
+            .conversation_page(inbox, PageRequest::newest(5)?)
+            .await?;
+        assert_eq!((page.conversations.len(), page.total), (1, 1));
         assert_eq!(engine.sync_coverage(account).await?, SyncCoverage::Complete);
         engine.remove_account(account).await?;
         std::fs::remove_dir(directory)?;

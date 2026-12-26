@@ -80,7 +80,6 @@ export type Listing = {
   total: number;
   coverage: MailCoverage;
   older: string | null;
-  newer: string | null;
   /** Set for search results. */
   search?: SearchSummary;
 };
@@ -178,7 +177,6 @@ async function readListing(
     total: page.total,
     coverage: page.coverage,
     older: page.older,
-    newer: page.newer,
   };
 }
 
@@ -253,7 +251,7 @@ export function listingFromPages(pages: readonly Listing[]): Listing | undefined
     return undefined;
   }
   const entries = joinEntries(pages.map((page) => page.entries));
-  return { entries, total: first.total, coverage: first.coverage, older: last.older, newer: null };
+  return { entries, total: first.total, coverage: first.coverage, older: last.older };
 }
 
 /**

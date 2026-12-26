@@ -770,8 +770,12 @@ async fn live_google_account_flow() -> TestResult {
     tokio::time::timeout(Duration::from_secs(180), async {
         loop {
             if engine.sync_coverage(id).await? != hotkey_engine::SyncCoverage::NotStarted {
+                let inbox = hotkey_engine::ConversationScope::Mailbox {
+                    account: id,
+                    mailbox: None,
+                };
                 let _ = engine
-                    .inbox(id, hotkey_engine::PageRequest::newest(1)?)
+                    .conversation_page(inbox, hotkey_engine::PageRequest::newest(1)?)
                     .await?;
                 return Ok::<_, Box<dyn Error>>(());
             }

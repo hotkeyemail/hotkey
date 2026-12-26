@@ -12,7 +12,7 @@ use std::{
 };
 
 use hotkey_engine::{
-    AccountId, Engine, PageRequest,
+    AccountId, ConversationScope, Engine, PageRequest,
     account::{
         AccountStatus, Authentication, Connection, ExternalIdentity, RemoteRevocation,
         StoredAuthentication,
@@ -1060,6 +1060,13 @@ async fn removing_an_account_deletes_its_record_and_credentials() -> TestResult 
 
 // ------------------------------------------------------------------- mail
 
+fn inbox_of(account: AccountId) -> ConversationScope<'static> {
+    ConversationScope::Mailbox {
+        account,
+        mailbox: None,
+    }
+}
+
 #[tokio::test]
 async fn connecting_opens_the_account_mail_and_restart_reopens_it() -> TestResult {
     let mut harness = Harness::new("mail-open").await?;
@@ -1069,8 +1076,11 @@ async fn connecting_opens_the_account_mail_and_restart_reopens_it() -> TestResul
 
     assert_eq!(harness.open_mail_accounts(), [id]);
     assert_eq!(harness.engine.accounts()[0].label, "one@example.invalid");
-    let first_page = PageRequest::newest(10)?;
-    assert_eq!(harness.engine.inbox(id, first_page).await?.total, 0);
+    let page = harness
+        .engine
+        .conversation_page(inbox_of(id), PageRequest::newest(10)?)
+        .await?;
+    assert_eq!(page.total, 0);
     assert!(harness.mail_directory(id).is_dir());
 
     harness.restart().await?;
@@ -1091,7 +1101,7 @@ async fn disconnected_accounts_keep_readable_mail() -> TestResult {
     assert!(
         harness
             .engine
-            .inbox(id, PageRequest::newest(1)?)
+            .conversation_page(inbox_of(id), PageRequest::newest(1)?)
             .await
             .is_ok()
     );

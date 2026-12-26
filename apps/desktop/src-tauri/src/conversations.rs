@@ -76,7 +76,6 @@ pub struct ConversationPage {
     /// for a unified list.
     coverage: MailCoverage,
     older: Option<String>,
-    newer: Option<String>,
 }
 
 #[derive(Deserialize, Type)]
@@ -288,7 +287,6 @@ async fn query_conversation_page(
         total: page.total,
         coverage: page.coverage.into(),
         older: page.older.map(encode_cursor),
-        newer: page.newer.map(encode_cursor),
         conversations: page
             .conversations
             .into_iter()
@@ -332,8 +330,8 @@ impl From<hotkey_engine::Conversation> for Conversation {
     }
 }
 
-/// Encodes an engine cursor as `<arrival time>.<account id>.<message id>`. Unlike a
-/// message page's cursor it names the account, because a unified list mixes them.
+/// Encodes an engine cursor as `<arrival time>.<account id>.<message id>`. It names the
+/// account because a unified list mixes them.
 pub(crate) fn encode_cursor(cursor: hotkey_engine::PageCursor) -> String {
     format!(
         "{}.{}.{}",
@@ -360,9 +358,6 @@ fn decode_position(position: PagePosition) -> Result<hotkey_engine::PagePosition
         PagePosition::Newest => hotkey_engine::PagePosition::Newest,
         PagePosition::OlderThan { cursor } => {
             hotkey_engine::PagePosition::OlderThan(decode_cursor(&cursor)?)
-        }
-        PagePosition::NewerThan { cursor } => {
-            hotkey_engine::PagePosition::NewerThan(decode_cursor(&cursor)?)
         }
     })
 }
@@ -718,7 +713,7 @@ mod tests {
             let result = query_conversation_page(
                 engine,
                 ConversationPageRequest {
-                    position: PagePosition::NewerThan {
+                    position: PagePosition::OlderThan {
                         cursor: malformed.into(),
                     },
                     ..unified_request(10)

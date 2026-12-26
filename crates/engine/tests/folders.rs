@@ -572,16 +572,6 @@ async fn nested_folders_unread_filter_keeps_the_newest_message_across_descendant
         )
         .await?;
     assert_eq!(arrivals(&second), [20]);
-
-    let newer = second.newer.ok_or("newer page")?;
-    let back = test
-        .engine
-        .conversation_page(
-            scope,
-            PageRequest::new(PagePosition::NewerThan(newer), 1)?.unread_only(true),
-        )
-        .await?;
-    assert_eq!(arrivals(&back), [30]);
     Ok(())
 }
 
@@ -671,7 +661,7 @@ async fn category_intersection_handles_split_threads_unread_filtering_and_remind
     assert_eq!(all.total, 3);
     assert_eq!(arrivals(&all), [30, 25, 15]);
 
-    // Walk forward and backward one row at a time across the split-thread order.
+    // Walk one row at a time across the split-thread order.
     let first = test
         .engine
         .conversation_page(scope, PageRequest::newest(1)?)
@@ -693,14 +683,6 @@ async fn category_intersection_handles_split_threads_unread_filtering_and_remind
         )
         .await?;
     assert_eq!(arrivals(&third), [15]);
-    let back = test
-        .engine
-        .conversation_page(
-            scope,
-            PageRequest::new(PagePosition::NewerThan(third.newer.ok_or("newer")?), 1)?,
-        )
-        .await?;
-    assert_eq!(arrivals(&back), [25]);
 
     let unread = test
         .engine
@@ -845,17 +827,6 @@ async fn category_unread_paging_handles_split_and_mixed_read_threads_across_curs
     assert_eq!(p2.total, 4);
     assert_eq!(arrivals(&p2), [40, 30]);
     assert!(p2.older.is_none());
-
-    // NewerThan from 40 should return [60, 70] (reversed back to [70, 60] in UI order).
-    let back = test
-        .engine
-        .conversation_page(
-            scope,
-            PageRequest::new(PagePosition::NewerThan(p2.newer.ok_or("newer")?), 2)?
-                .unread_only(true),
-        )
-        .await?;
-    assert_eq!(arrivals(&back), [70, 60]);
     Ok(())
 }
 

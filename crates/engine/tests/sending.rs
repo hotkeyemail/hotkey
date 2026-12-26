@@ -8,12 +8,12 @@ use std::time::Duration;
 use common::{
     TestEngine, TestResult,
     fake_provider::{FakeProvider, SendBehavior, Shape},
-    profile,
+    inbox_messages, profile,
 };
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
     AccountId, AccountProfile, Draft, Engine, Error, MessageTarget, OutgoingId, OutgoingState,
-    PageRequest, ReplyMode, SyncEvent, SyncFailure, SyncSettings, mime,
+    ReplyMode, SyncEvent, SyncFailure, SyncSettings, mime,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -432,12 +432,7 @@ async fn a_reply_is_threaded_under_the_message_it_answers() -> TestResult {
     let (test, provider) = setup().await?;
     provider.deliver("original", "Lunch?", 10);
     pass(&test.engine, &provider).await?;
-    let original = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(1)?)
-        .await?
-        .messages[0]
-        .id;
+    let original = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
 
     let target = MessageTarget {
         account_id: ACCOUNT,

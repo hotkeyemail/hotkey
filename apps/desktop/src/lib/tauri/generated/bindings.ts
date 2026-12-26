@@ -629,7 +629,6 @@ export type ConversationPage_Deserialize = {
 	 */
 	coverage: MailCoverage,
 	older?: string | null,
-	newer?: string | null,
 };
 
 export type ConversationPage_Serialize = {
@@ -641,7 +640,6 @@ export type ConversationPage_Serialize = {
 	 */
 	coverage: MailCoverage,
 	older: string | null,
-	newer: string | null,
 };
 
 /**  Which conversations a list shows. */
@@ -1175,9 +1173,7 @@ export type OutgoingStatus =
  */
 export type PagePosition = { kind: "newest" } | 
 /**  The next page: messages older than the cursor. */
-{ kind: "olderThan"; cursor: string } | 
-/**  The previous page: messages newer than the cursor. */
-{ kind: "newerThan"; cursor: string };
+{ kind: "olderThan"; cursor: string };
 
 /**
  *  The accepted range of every engine setting, sent to the interface so it only

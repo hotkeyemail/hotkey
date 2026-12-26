@@ -6,11 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, profile};
+use common::{TestEngine, TestResult, inbox_messages, profile};
 use hotkey_engine::provider::{MailProvider, ProviderError};
 use hotkey_engine::{
-    AccountId, Change, Command, ConversationScope, Engine, Error, Folder, MailboxId, MessageTarget,
-    Outcome, PageRequest, Role, SyncActivity, SyncEvent, SyncFailure, SyncSettings,
+    AccountId, Change, Command, ConversationScope, Engine, Error, Folder, MailboxId,
+    MessageSummary, MessageTarget, Outcome, PageRequest, Role, SyncActivity, SyncEvent,
+    SyncFailure, SyncSettings,
 };
 use tokio::sync::mpsc;
 
@@ -44,12 +45,24 @@ async fn engine_for(
 
 /// Inbox subjects, newest first.
 async fn inbox_subjects(engine: &Engine) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let page = engine.inbox(ACCOUNT, PageRequest::newest(100)?).await?;
-    Ok(page
-        .messages
+    let messages = inbox_messages(engine, ACCOUNT).await?;
+    Ok(messages
         .into_iter()
         .map(|message| message.subject)
         .collect())
+}
+
+/// The newest Inbox message as a list row shows it.
+async fn newest_row(engine: &Engine) -> Result<MessageSummary, Box<dyn std::error::Error>> {
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: None,
+    };
+    let page = engine
+        .conversation_page(scope, PageRequest::newest(1)?)
+        .await?;
+    let newest = page.conversations.into_iter().next();
+    Ok(newest.ok_or("an empty inbox")?.latest)
 }
 
 async fn sync(engine: &Engine, provider: &Arc<FakeProvider>) -> Result<(), SyncFailure> {
@@ -80,12 +93,7 @@ async fn the_first_sync_shows_recent_mail_and_backfill_fills_in_history() -> Tes
         sync(&test.engine, &provider).await?;
         assert_eq!(inbox_subjects(&test.engine).await?.len(), 5, "{shape:?}");
 
-        let newest = test
-            .engine
-            .inbox(ACCOUNT, PageRequest::newest(1)?)
-            .await?
-            .messages
-            .remove(0);
+        let newest = newest_row(&test.engine).await?;
         assert_eq!(
             newest.sender,
             hotkey_engine::mime::Address {
@@ -146,9 +154,8 @@ async fn later_passes_pick_up_new_read_and_deleted_mail() -> TestResult {
         provider.delete("m1");
         sync(&test.engine, &provider).await?;
 
-        let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-        let summary: Vec<(String, bool)> = page
-            .messages
+        let summary: Vec<(String, bool)> = inbox_messages(&test.engine, ACCOUNT)
+            .await?
             .into_iter()
             .map(|message| (message.subject, message.state.unread))
             .collect();
@@ -198,10 +205,9 @@ async fn an_expired_cursor_rereads_the_scope_without_duplicates() -> TestResult 
         provider.expire_cursors();
         sync(&test.engine, &provider).await?;
 
-        let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-        assert_eq!(page.total, 2, "{shape:?}: no message stored twice");
-        let first = page
-            .messages
+        let messages = inbox_messages(&test.engine, ACCOUNT).await?;
+        assert_eq!(messages.len(), 2, "{shape:?}: no message stored twice");
+        let first = messages
             .iter()
             .find(|message| message.subject == "First")
             .ok_or("First is still there")?;
@@ -221,12 +227,7 @@ async fn expired_cursor_removes_disappeared_copies_and_marks_pending_work_obsole
         provider.deliver("m2", "Pending", 20);
         let test = engine_for(&provider).await?;
         sync(&test.engine, &provider).await?;
-        let message = test
-            .engine
-            .inbox(ACCOUNT, PageRequest::newest(1)?)
-            .await?
-            .messages[0]
-            .id;
+        let message = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
         let outcome = test
             .engine
             .execute(Command {
@@ -266,12 +267,7 @@ async fn a_local_change_the_provider_has_not_seen_survives_a_sync() -> TestResul
         provider.deliver("m1", "Keep archived", 10);
         let test = engine_for(&provider).await?;
         sync(&test.engine, &provider).await?;
-        let message = test
-            .engine
-            .inbox(ACCOUNT, PageRequest::newest(1)?)
-            .await?
-            .messages[0]
-            .id;
+        let message = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
         let target = MessageTarget {
             account_id: ACCOUNT,
             message_id: message,
@@ -520,10 +516,10 @@ async fn recent_headers_resume_after_restart_and_failed_bodies_are_retried() -> 
             test.engine.sync_coverage(ACCOUNT).await?,
             hotkey_engine::SyncCoverage::RecentHeaders
         );
-        let first_page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-        assert_eq!(first_page.total, 1, "{shape:?}");
-        assert_eq!(first_page.messages[0].subject, "Second");
-        assert!(!first_page.messages[0].body_complete);
+        let messages = inbox_messages(&test.engine, ACCOUNT).await?;
+        assert_eq!(messages.len(), 1, "{shape:?}");
+        assert_eq!(messages[0].subject, "Second");
+        assert!(!messages[0].body_complete);
         let (headers, bodies, _) = provider.fetched_parts();
         assert_eq!(headers, ["m2"]);
         assert!(bodies.is_empty());
@@ -535,9 +531,9 @@ async fn recent_headers_resume_after_restart_and_failed_bodies_are_retried() -> 
         reopened
             .synchronize_once(ACCOUNT, &provider, staged)
             .await?;
-        let page = reopened.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-        assert_eq!(page.total, 2);
-        assert!(page.messages.iter().all(|message| !message.body_complete));
+        let messages = inbox_messages(&reopened, ACCOUNT).await?;
+        assert_eq!(messages.len(), 2);
+        assert!(messages.iter().all(|message| !message.body_complete));
         let (headers, bodies, cutoffs) = provider.fetched_parts();
         assert_eq!(headers, ["m2", "m1"]);
         assert!(bodies.is_empty(), "headers finish before bodies");
@@ -548,26 +544,17 @@ async fn recent_headers_resume_after_restart_and_failed_bodies_are_retried() -> 
             reopened.synchronize_once(ACCOUNT, &provider, staged).await,
             Err(SyncFailure::Provider(ProviderError::Temporary))
         );
-        assert!(
-            !reopened
-                .inbox(ACCOUNT, PageRequest::newest(10)?)
-                .await?
-                .messages[0]
-                .body_complete
-        );
+        assert!(!inbox_messages(&reopened, ACCOUNT).await?[0].body_complete);
         reopened
             .synchronize_once(ACCOUNT, &provider, staged)
             .await?;
         reopened
             .synchronize_once(ACCOUNT, &provider, staged)
             .await?;
-        let page = reopened.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-        assert!(page.messages.iter().all(|message| message.body_complete));
-        assert!(
-            page.messages[0]
-                .snippet
-                .contains("Synthetic body for Second")
-        );
+        let messages = inbox_messages(&reopened, ACCOUNT).await?;
+        assert!(messages.iter().all(|message| message.body_complete));
+        let newest = newest_row(&reopened).await?;
+        assert!(newest.snippet.contains("Synthetic body for Second"));
         assert_eq!(
             reopened.sync_coverage(ACCOUNT).await?,
             hotkey_engine::SyncCoverage::History
@@ -604,10 +591,10 @@ async fn a_body_deleted_during_fetch_does_not_stall_other_downloads() -> TestRes
         test.engine
             .synchronize_once(ACCOUNT, &provider, staged)
             .await?;
-        let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-        assert_eq!(page.total, 1);
-        assert_eq!(page.messages[0].subject, "Keep");
-        assert!(page.messages[0].body_complete);
+        let messages = inbox_messages(&test.engine, ACCOUNT).await?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].subject, "Keep");
+        assert!(messages[0].body_complete);
     }
     Ok(())
 }
@@ -834,8 +821,7 @@ async fn shutdown_aborts_a_hung_worker_at_the_deadline_and_keeps_mail() -> TestR
     relaunched
         .open_account(ACCOUNT, profile("Hung", common::FULL_ACCESS))
         .await?;
-    let page = relaunched.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-    assert_eq!(page.total, 3);
+    assert_eq!(inbox_messages(&relaunched, ACCOUNT).await?.len(), 3);
     Ok(())
 }
 
@@ -880,8 +866,8 @@ async fn inbox_header_batch_resumes_after_failure_and_restart_and_stops_at_limit
         provider.inbox_pages(),
         [None, Some("2".into()), Some("2".into()), Some("4".into())]
     );
-    let page = reopened.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-    assert!(page.messages.iter().all(|message| !message.body_complete));
+    let messages = inbox_messages(&reopened, ACCOUNT).await?;
+    assert!(messages.iter().all(|message| !message.body_complete));
     Ok(())
 }
 
@@ -1066,12 +1052,7 @@ async fn synthetic_large_thread_malformed_mime_and_attachment_survive_the_real_i
             )
             .await?;
         assert_eq!(test.engine.stored_message_count(ACCOUNT).await?, 130);
-        let newest = test
-            .engine
-            .inbox(ACCOUNT, PageRequest::newest(1)?)
-            .await?
-            .messages
-            .remove(0);
+        let newest = inbox_messages(&test.engine, ACCOUNT).await?.remove(0);
         assert_eq!(newest.subject, "Attachment");
         assert_eq!(
             test.engine.message(ACCOUNT, newest.id).await?.body.trim(),

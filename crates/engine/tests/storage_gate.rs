@@ -24,19 +24,25 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use common::bulk_provider::BulkProvider;
-use common::{FULL_ACCESS, TestResult, label_mailboxes, profile, synthetic_message};
+use common::{
+    FULL_ACCESS, TestResult, inbox_messages, label_mailboxes, profile, synthetic_message,
+};
 use hotkey_engine::provider::{
     Changes, ListedPage, MailProvider, ProviderError, ProviderFuture, RemoteMailbox, RemoteState,
 };
 use hotkey_engine::{
     AccountId, Change, Command as MailCommand, ConversationScope, ConversationSearchResults,
-    Engine, MailboxId, MessageId, MessageTarget, NewMailbox, NewMessage, Outcome, PageRequest,
-    RemoteLocation, ReplyHeaders, Role, SearchScope, SyncCoverage, SyncEvent, SyncSettings,
-    ThreadId,
+    Engine, MailboxId, MessageId, MessageTarget, NewMailbox, NewMessage, Outcome, PagePosition,
+    PageRequest, RemoteLocation, ReplyHeaders, Role, SearchScope, SyncCoverage, SyncEvent,
+    SyncSettings, ThreadId,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
 const ACCOUNT: AccountId = AccountId(1);
+const INBOX: ConversationScope<'static> = ConversationScope::Mailbox {
+    account: ACCOUNT,
+    mailbox: None,
+};
 
 fn unique_directory(label: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -250,9 +256,8 @@ async fn an_interrupted_sync_resumes_without_losing_or_duplicating_mail() -> Tes
     }
 
     assert_eq!(engine.sync_coverage(ACCOUNT).await?, SyncCoverage::Complete);
-    let page = engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
     assert_eq!(
-        u64::from(page.total),
+        inbox_messages(&engine, ACCOUNT).await?.len() as u64,
         SYNC_MESSAGES,
         "no mail lost or duplicated"
     );
@@ -502,8 +507,8 @@ async fn wait_until_complete(engine: &Engine, account: AccountId) -> TestResult 
     Ok(())
 }
 
-async fn total(engine: &Engine, account: AccountId) -> Result<u32, Box<dyn std::error::Error>> {
-    Ok(engine.inbox(account, PageRequest::newest(1)?).await?.total)
+async fn total(engine: &Engine, account: AccountId) -> Result<usize, hotkey_engine::Error> {
+    Ok(inbox_messages(engine, account).await?.len())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -923,6 +928,14 @@ fn hardware_summary_reports_real_platform_details() {
     assert_eq!(parse_linux_cpu_model("processor : 0\n"), None);
 
     assert_eq!(
+        parse_lscpu_model(
+            "Architecture:       aarch64\nBIOS Model name:    Board CPU @ 2.0GHz\nModel name:         Neoverse-N1\n"
+        ),
+        Some("Neoverse-N1".to_owned())
+    );
+    assert_eq!(parse_lscpu_model("Architecture: aarch64\n"), None);
+
+    assert_eq!(
         parse_os_release_pretty_name("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\n"),
         Some("Ubuntu 26.04.1 LTS".to_owned())
     );
@@ -981,19 +994,21 @@ async fn measure_mixed_load() -> TestResult {
     let mut organized_unread = false;
     loop {
         let timer = Instant::now();
-        let page = engine.inbox(ACCOUNT, PageRequest::newest(50)?).await?;
+        let page = engine
+            .conversation_page(INBOX, PageRequest::newest(50)?)
+            .await?;
         inbox.record(timer);
 
         let timer = Instant::now();
         search_conversations(&engine, "report").await?;
         search.record(timer);
 
-        if let Some(newest) = page.messages.first() {
+        if let Some(newest) = page.conversations.first() {
             organized_unread = !organized_unread;
             let command = MailCommand {
                 target: MessageTarget {
                     account_id: ACCOUNT,
-                    message_id: newest.id,
+                    message_id: newest.latest.id,
                 },
                 change: Change::SetUnread(organized_unread),
             };
@@ -1015,7 +1030,7 @@ async fn measure_mixed_load() -> TestResult {
         }
         iterations += 1;
         let finished = engine.sync_coverage(ACCOUNT).await? == SyncCoverage::Complete
-            && u64::from(page.total) >= messages + 50;
+            && u64::from(engine.stored_message_count(ACCOUNT).await?) >= messages + 50;
         if finished || started.elapsed() > Duration::from_secs(3 * 60 * 60) {
             break;
         }
@@ -1023,6 +1038,8 @@ async fn measure_mixed_load() -> TestResult {
     }
     let import_seconds = started.elapsed().as_secs_f64();
     let imported = provider.count();
+    // BulkProvider assigns message n to thread n / 3 (IDs start at 1).
+    let imported_conversations = imported / 3 + 1;
 
     let before_shutdown = file_size(&database) + file_size(&write_ahead_log);
     engine.shutdown(Duration::from_secs(10)).await;
@@ -1037,7 +1054,9 @@ async fn measure_mixed_load() -> TestResult {
         .await?;
     let opened = timer.elapsed();
     let timer = Instant::now();
-    let first_page = relaunched.inbox(ACCOUNT, PageRequest::newest(50)?).await?;
+    let first_page = relaunched
+        .conversation_page(INBOX, PageRequest::newest(50)?)
+        .await?;
     let cold_inbox = timer.elapsed();
     let timer = Instant::now();
     let found = search_conversations(&relaunched, "account_id").await?;
@@ -1047,23 +1066,23 @@ async fn measure_mixed_load() -> TestResult {
     let warm_search = timer.elapsed();
 
     let mut conversations = Samples::default();
+    let mut older_conversations = Samples::default();
     let mut unread_counts = Samples::default();
     let mut completed_search = Samples::default();
     let mut selective_sender_search = Samples::default();
     for _ in 0..100 {
         let timer = Instant::now();
         let page = relaunched
-            .conversation_page(
-                ConversationScope::Mailbox {
-                    account: ACCOUNT,
-                    mailbox: None,
-                },
-                PageRequest::newest(50)?,
-            )
+            .conversation_page(INBOX, PageRequest::newest(50)?)
             .await?;
-        // BulkProvider assigns message n to thread n / 3 (IDs start at 1).
-        assert_eq!(u64::from(page.total), imported / 3 + 1);
+        assert_eq!(u64::from(page.total), imported_conversations);
         conversations.record(timer);
+        let older = PagePosition::OlderThan(page.older.ok_or("an older page")?);
+        let timer = Instant::now();
+        relaunched
+            .conversation_page(INBOX, PageRequest::new(older, 50)?)
+            .await?;
+        older_conversations.record(timer);
         let timer = Instant::now();
         relaunched.unread_counts(ACCOUNT).await?;
         unread_counts.record(timer);
@@ -1084,6 +1103,7 @@ async fn measure_mixed_load() -> TestResult {
         );
     }
 
+    let stored_messages = u64::from(relaunched.stored_message_count(ACCOUNT).await?);
     let stress = seed_stress_shapes(&relaunched, imported).await?;
     let mut sparse_label_page = Samples::default();
     let mut large_thread_list = Samples::default();
@@ -1105,16 +1125,10 @@ async fn measure_mixed_load() -> TestResult {
 
         let timer = Instant::now();
         let inbox_page = relaunched
-            .conversation_page(
-                ConversationScope::Mailbox {
-                    account: ACCOUNT,
-                    mailbox: None,
-                },
-                PageRequest::newest(50)?,
-            )
+            .conversation_page(INBOX, PageRequest::newest(50)?)
             .await?;
         large_thread_list.record(timer);
-        assert_eq!(u64::from(inbox_page.total), imported / 3 + 2);
+        assert_eq!(u64::from(inbox_page.total), imported_conversations + 1);
         let top = inbox_page
             .conversations
             .first()
@@ -1142,10 +1156,14 @@ async fn measure_mixed_load() -> TestResult {
         "import: {import_seconds:.1}s = {:.0} messages/s",
         imported as f64 / import_seconds
     );
-    println!("{}", inbox.summary("inbox page (50)"));
+    println!("{}", inbox.summary("inbox page (50), during import"));
     println!(
         "{}",
         conversations.summary("conversation page (50), warm after reopen")
+    );
+    println!(
+        "{}",
+        older_conversations.summary("older conversation page (50), warm after reopen")
     );
     println!(
         "{}",
@@ -1208,9 +1226,11 @@ async fn measure_mixed_load() -> TestResult {
         println!("  {name}: {}", if missed { "MISSED" } else { "met" });
     }
 
+    assert_eq!(stored_messages, imported, "every message was stored once");
     assert_eq!(
-        first_page.total as u64, imported,
-        "every message was stored once"
+        u64::from(first_page.total),
+        imported_conversations,
+        "the Inbox lists every conversation"
     );
     assert_eq!(
         log_after_close, 0,
@@ -1260,13 +1280,9 @@ async fn measure_completed_gate_queries() -> TestResult {
     } else {
         messages
     };
-    let scope = ConversationScope::Mailbox {
-        account: ACCOUNT,
-        mailbox: None,
-    };
     let started = Instant::now();
     let first = engine
-        .conversation_page(scope, PageRequest::newest(50)?)
+        .conversation_page(INBOX, PageRequest::newest(50)?)
         .await?;
     let cold = started.elapsed();
     let expected_before_seed = if already_seeded {
@@ -1301,7 +1317,7 @@ async fn measure_completed_gate_queries() -> TestResult {
     for _ in 0..100 {
         let started = Instant::now();
         let page = engine
-            .conversation_page(scope, PageRequest::newest(50)?)
+            .conversation_page(INBOX, PageRequest::newest(50)?)
             .await?;
         conversations.record(started);
         assert_eq!(page.total, expected_inbox_conversations);
@@ -1314,7 +1330,7 @@ async fn measure_completed_gate_queries() -> TestResult {
 
         let started = Instant::now();
         engine
-            .conversation_page(scope, PageRequest::newest(50)?.unread_only(true))
+            .conversation_page(INBOX, PageRequest::newest(50)?.unread_only(true))
             .await?;
         filtered.record(started);
 

@@ -62,7 +62,6 @@ test("a folder or a merged category is requested by its own scope and cached apa
     total: 0,
     coverage: "complete",
     older: null,
-    newer: null,
   });
   const queryClient = createQueryClient();
 
@@ -96,7 +95,6 @@ test("a mailbox list asks Rust for that account's mailbox and shows its conversa
     total: 1,
     coverage: "complete",
     older: null,
-    newer: null,
   });
   const queryClient = createQueryClient();
 
@@ -130,7 +128,6 @@ test("account and unified lists never share cache entries, and change events rea
     total: 0,
     coverage: "complete",
     older: null,
-    newer: null,
   });
   const queryClient = createQueryClient();
   const mailbox = conversationPageQuery(
@@ -196,7 +193,6 @@ test("a thread change invalidates the account and the unified lists even when it
     total: 0,
     coverage: "complete",
     older: null,
-    newer: null,
   });
   await queryClient.ensureQueryData(unified);
   handle = async () => {
@@ -322,7 +318,6 @@ test("the list reads the newest page, then each older page from the cursor the l
         total: 3,
         coverage: "complete",
         older: "c2",
-        newer: null,
       };
     }
     return {
@@ -330,7 +325,6 @@ test("the list reads the newest page, then each older page from the cursor the l
       total: 3,
       coverage: "complete",
       older: null,
-      newer: "c1",
     };
   };
   const queryClient = createQueryClient();
@@ -356,7 +350,7 @@ test("the list reads the newest page, then each older page from the cursor the l
 
 test("the list stops when the last page has no older cursor", () => {
   const options = conversationListQuery({ kind: "unifiedInbox" }, false);
-  const last = { entries: [], total: 0, coverage: "complete", older: null, newer: null } as const;
+  const last = { entries: [], total: 0, coverage: "complete", older: null } as const;
 
   expect(options.getNextPageParam(last, [last], newest, [newest])).toBeUndefined();
   expect(options.getNextPageParam({ ...last, older: "c9" }, [last], newest, [newest])).toEqual({
@@ -378,14 +372,12 @@ test("a conversation that moved between page reads is listed once, at its newer 
     total: 9,
     coverage: "history",
     older: "a",
-    newer: null,
   } as const;
   const olderPage = {
     entries: [row(2, 0), row(1, 0)],
     total: 8,
     coverage: "complete",
     older: null,
-    newer: "b",
   } as const;
 
   const listing = listingFromPages([newestPage, olderPage]);
@@ -406,7 +398,6 @@ test("the unread filter is sent with the request and cached apart from the whole
     total: 0,
     coverage: "complete",
     older: null,
-    newer: null,
   });
   const queryClient = createQueryClient();
   const scope = { kind: "unifiedInbox" } as const;
@@ -426,7 +417,6 @@ test("a list is cached under its account or the unified key, so change events re
     total: 0,
     coverage: "complete",
     older: null,
-    newer: null,
   });
   const queryClient = createQueryClient();
   const account = conversationListQuery(

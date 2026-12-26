@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, profile};
+use common::{TestEngine, TestResult, inbox_messages, profile};
 use hotkey_engine::mime::InviteTime;
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{AccountId, Engine, Error, PageRequest, RsvpResponse, SyncSettings, ThreadId};
+use hotkey_engine::{AccountId, Engine, Error, RsvpResponse, SyncSettings, ThreadId};
 
 const ACCOUNT: AccountId = AccountId(1);
 
@@ -40,12 +40,7 @@ async fn synced(
     test.engine
         .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
         .await?;
-    let id = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(10)?)
-        .await?
-        .messages[0]
-        .id;
+    let id = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
     let thread = test.engine.message(ACCOUNT, id).await?.thread_id;
     Ok((test, thread, provider))
 }
@@ -66,12 +61,7 @@ async fn an_invitation_part_is_recorded_with_the_attachment_that_opens_it() -> T
     assert_eq!(invite.ends_at, Some(1_796_311_800_000));
     assert!(invite.can_reply);
 
-    let id = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(10)?)
-        .await?
-        .messages[0]
-        .id;
+    let id = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
     let attachments = test.engine.attachments(ACCOUNT, id).await?;
     let held = attachments
         .iter()

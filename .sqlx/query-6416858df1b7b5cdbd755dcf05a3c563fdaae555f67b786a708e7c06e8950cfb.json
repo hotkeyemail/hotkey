@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender_name, sender_address, subject, snippet, body_complete,\n                                  unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM message_mailboxes AS member\n                       JOIN messages ON messages.message_id = member.message_id\n                       WHERE member.mailbox_id = ?\n                         AND (received_at, messages.message_id) > (?, ?)\n                         AND (? = 0 OR messages.unread)\n                       ORDER BY received_at ASC, messages.message_id ASC\n                       LIMIT ?",
+  "query": "WITH page AS (\n           SELECT mc.latest_message_id AS message_id,\n                  mc.latest_received_at AS received_at\n           FROM mailbox_conversations AS mc\n           WHERE mc.mailbox_id = ?1\n             AND mc.unread_count > 0\n             AND (mc.latest_received_at, mc.latest_message_id) < (?2, ?3)\n             AND (?5 = 0 OR NOT EXISTS (SELECT 1 FROM reminders\n                                        WHERE reminders.thread_id = mc.thread_id))\n           ORDER BY mc.latest_received_at DESC, mc.latest_message_id DESC\n           LIMIT ?4\n       )\nSELECT messages.message_id AS \"message_id!\", messages.thread_id, messages.received_at,\n       messages.sender_name, messages.sender_address, messages.subject, messages.snippet,\n       messages.body_complete, messages.unread,\n       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n        WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id) AS \"message_count!: i64\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n           AS \"unread_count!: i64\"\nFROM page\n             JOIN messages ON messages.message_id = page.message_id\n             ORDER BY page.received_at DESC, page.message_id DESC",
   "describe": {
     "columns": [
       {
@@ -107,6 +107,18 @@
         "ordinal": 9,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "message_count!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "unread_count!: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -122,8 +134,10 @@
       false,
       false,
       false,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "9d797599609e5bbe3fd167b59882d1c4f49d7af08c99fa026976c758a70fa80e"
+  "hash": "6416858df1b7b5cdbd755dcf05a3c563fdaae555f67b786a708e7c06e8950cfb"
 }

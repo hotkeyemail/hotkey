@@ -55,9 +55,10 @@ fn arrivals(page: &ConversationPage) -> Vec<i64> {
         .collect()
 }
 
-fn cursor_of(page: &ConversationPage, newer: bool) -> Result<PageCursor, &'static str> {
-    let cursor = if newer { page.newer } else { page.older };
-    cursor.ok_or("the page has a neighbor")
+/// The position of the page after this one.
+fn next_position(page: &ConversationPage) -> Result<PagePosition, &'static str> {
+    let cursor = page.older.ok_or("the page has an older one")?;
+    Ok(PagePosition::OlderThan(cursor))
 }
 
 #[tokio::test]
@@ -99,7 +100,7 @@ async fn a_thread_is_one_row_showing_its_newest_message_in_the_mailbox() -> Test
 }
 
 #[tokio::test]
-async fn conversation_pages_walk_older_and_back_without_gaps() -> TestResult {
+async fn conversation_pages_walk_older_without_gaps() -> TestResult {
     let test = TestEngine::new();
     let [inbox, _] = open_account(&test, ACCOUNT).await?;
     let messages: Vec<NewMessage> = (1..=5)
@@ -112,12 +113,11 @@ async fn conversation_pages_walk_older_and_back_without_gaps() -> TestResult {
         .conversation_page(inbox_of(ACCOUNT), newest(2)?)
         .await?;
     assert_eq!(arrivals(&first), [50, 40]);
-    assert!(first.newer.is_none());
     let second = test
         .engine
         .conversation_page(
             inbox_of(ACCOUNT),
-            PageRequest::new(PagePosition::OlderThan(cursor_of(&first, false)?), 2)?,
+            PageRequest::new(next_position(&first)?, 2)?,
         )
         .await?;
     assert_eq!(arrivals(&second), [30, 20]);
@@ -125,54 +125,75 @@ async fn conversation_pages_walk_older_and_back_without_gaps() -> TestResult {
         .engine
         .conversation_page(
             inbox_of(ACCOUNT),
-            PageRequest::new(PagePosition::OlderThan(cursor_of(&second, false)?), 2)?,
+            PageRequest::new(next_position(&second)?, 2)?,
         )
         .await?;
     assert_eq!(arrivals(&third), [10]);
     assert!(third.older.is_none());
-
-    // Back from the last page: the nearest newer conversations, then the start.
-    let back = test
-        .engine
-        .conversation_page(
-            inbox_of(ACCOUNT),
-            PageRequest::new(PagePosition::NewerThan(cursor_of(&third, true)?), 2)?,
-        )
-        .await?;
-    assert_eq!(arrivals(&back), [30, 20]);
-    let start = test
-        .engine
-        .conversation_page(
-            inbox_of(ACCOUNT),
-            PageRequest::new(PagePosition::NewerThan(cursor_of(&back, true)?), 2)?,
-        )
-        .await?;
-    assert_eq!(arrivals(&start), [50, 40]);
-    assert!(start.newer.is_none());
     Ok(())
 }
 
-/// Checks one page: its rows, the whole list's total, and a cursor at each edge that
-/// has a neighbor.
-fn assert_conversation_page(
-    page: &ConversationPage,
-    expected: &[MessageId],
-    total: usize,
-    (has_newer, has_older): (bool, bool),
-) -> TestResult {
-    let rows: Vec<MessageId> = page.conversations.iter().map(|row| row.latest.id).collect();
-    assert_eq!(rows, expected);
-    assert_eq!(usize::try_from(page.total)?, total);
-    let newer = page.newer.map(|cursor| cursor.message_id);
-    let older = page.older.map(|cursor| cursor.message_id);
-    assert_eq!(newer, expected.first().copied().filter(|_| has_newer));
-    assert_eq!(older, expected.last().copied().filter(|_| has_older));
+#[tokio::test]
+async fn the_inbox_lists_its_own_conversations_newest_first() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, trash] = open_account(&test, ACCOUNT).await?;
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, None, &[inbox]),
+                message(30, None, &[inbox]),
+                message(20, None, &[trash]),
+            ],
+        )
+        .await?;
+
+    let page = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+
+    assert_eq!((arrivals(&page), page.total), (vec![30, 10], 2));
+    assert!(page.older.is_none(), "everything is on the one page");
     Ok(())
 }
 
-/// Reads every page of the mailbox towards the oldest conversation, then back to the
-/// newest. `expected` holds the message each conversation shows, newest first.
-async fn assert_conversations_walk_both_ways(
+#[tokio::test]
+async fn new_mail_does_not_shift_an_older_page() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    let messages: Vec<NewMessage> = (1..=6)
+        .map(|index| message(index * 10, None, &[inbox]))
+        .collect();
+    test.engine.add_messages(ACCOUNT, &messages).await?;
+    let first = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(3)?)
+        .await?;
+
+    // Mail arrives while the first page is showing.
+    test.engine
+        .add_messages(ACCOUNT, &[message(100, None, &[inbox])])
+        .await?;
+
+    let second = test
+        .engine
+        .conversation_page(
+            inbox_of(ACCOUNT),
+            PageRequest::new(next_position(&first)?, 3)?,
+        )
+        .await?;
+    assert_eq!(
+        arrivals(&second),
+        [30, 20, 10],
+        "no conversation repeats or goes missing"
+    );
+    Ok(())
+}
+
+/// Reads every page of the mailbox, the newest first. `expected` holds the message each
+/// conversation shows, newest first.
+async fn assert_pages_hold(
     engine: &Engine,
     mailbox: MailboxId,
     page_size: u32,
@@ -182,30 +203,28 @@ async fn assert_conversations_walk_both_ways(
         account: ACCOUNT,
         mailbox: Some(mailbox),
     };
-    let pages: Vec<&[MessageId]> = expected.chunks(usize::try_from(page_size)?).collect();
-    let last = pages.len() - 1;
-
-    let mut page = engine.conversation_page(scope, newest(page_size)?).await?;
-    assert_conversation_page(&page, pages[0], expected.len(), (false, last > 0))?;
-    for (index, rows) in pages.iter().enumerate().skip(1) {
-        let position = PagePosition::OlderThan(cursor_of(&page, false)?);
-        page = engine
+    let mut pages = expected.chunks(usize::try_from(page_size)?).peekable();
+    let mut position = PagePosition::Newest;
+    while let Some(expected_rows) = pages.next() {
+        let page = engine
             .conversation_page(scope, PageRequest::new(position, page_size)?)
             .await?;
-        assert_conversation_page(&page, rows, expected.len(), (true, index < last))?;
-    }
-    for (index, rows) in pages.iter().enumerate().rev().skip(1) {
-        let position = PagePosition::NewerThan(cursor_of(&page, true)?);
-        page = engine
-            .conversation_page(scope, PageRequest::new(position, page_size)?)
-            .await?;
-        assert_conversation_page(&page, rows, expected.len(), (index > 0, true))?;
+        let rows: Vec<MessageId> = page.conversations.iter().map(|row| row.latest.id).collect();
+        assert_eq!(rows, expected_rows);
+        assert_eq!(usize::try_from(page.total)?, expected.len());
+        // The cursor is the page's last row, and the last page has none.
+        let older = page.older.map(|cursor| cursor.message_id);
+        let has_older = pages.peek().is_some();
+        assert_eq!(older, expected_rows.last().copied().filter(|_| has_older));
+        if has_older {
+            position = next_position(&page)?;
+        }
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn dense_and_sparse_folders_walk_both_ways_across_ties_and_grouped_messages() -> TestResult {
+async fn dense_and_sparse_folders_page_across_ties_and_grouped_messages() -> TestResult {
     let test = TestEngine::new();
     let [inbox, _] = open_account(&test, ACCOUNT).await?;
     let label = NewMailbox {
@@ -244,9 +263,25 @@ async fn dense_and_sparse_folders_walk_both_ways_across_ties_and_grouped_message
         (projects, 3, &sparse),
         (projects, 5, &sparse),
     ] {
-        assert_conversations_walk_both_ways(&test.engine, mailbox, page_size, expected).await?;
+        assert_pages_hold(&test.engine, mailbox, page_size, expected).await?;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn a_large_inbox_pages_without_gaps_or_repeats() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, trash] = open_account(&test, ACCOUNT).await?;
+    // Seven Inbox messages arrive at once, each beside one in Trash.
+    let messages: Vec<NewMessage> = (1..=2_500)
+        .flat_map(|index| [inbox, trash].map(|mailbox| message(index / 7, None, &[mailbox])))
+        .collect();
+    let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
+    let expected: Vec<MessageId> = ids.into_iter().step_by(2).rev().collect();
+
+    // The first size fills the last page; the second leaves it partial.
+    assert_pages_hold(&test.engine, inbox, 100, &expected).await?;
+    assert_pages_hold(&test.engine, inbox, 99, &expected).await
 }
 
 #[tokio::test]
@@ -276,6 +311,60 @@ async fn the_unread_filter_keeps_conversations_with_unread_mail() -> TestResult 
     assert_eq!(arrivals(&unread), [20]);
     assert_eq!(unread.total, 1);
     assert_eq!(unread.conversations[0].unread_count, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn unread_pages_hold_and_count_only_unread_conversations() -> TestResult {
+    assert_unread_pages(30, 3, [30, 27, 24, 21], 10).await
+}
+
+#[tokio::test]
+async fn sparse_unread_mail_pages_across_a_large_inbox() -> TestResult {
+    assert_unread_pages(2_100, 50, [2_100, 2_050, 2_000, 1_950], 42).await
+}
+
+async fn assert_unread_pages(count: i64, step: i64, expected: [i64; 4], total: u32) -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    let messages: Vec<NewMessage> = (1..=count)
+        .map(|index| NewMessage {
+            unread: index % step == 0,
+            ..message(index, None, &[inbox])
+        })
+        .collect();
+    test.engine.add_messages(ACCOUNT, &messages).await?;
+
+    let first = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(2)?.unread_only(true))
+        .await?;
+    assert_eq!(
+        (arrivals(&first), first.total),
+        (expected[..2].to_vec(), total)
+    );
+    let second = test
+        .engine
+        .conversation_page(
+            inbox_of(ACCOUNT),
+            PageRequest::new(next_position(&first)?, 2)?.unread_only(true),
+        )
+        .await?;
+    assert_eq!(
+        (arrivals(&second), second.total),
+        (expected[2..].to_vec(), total)
+    );
+    let mut listed = first.conversations.iter().chain(&second.conversations);
+    assert!(listed.all(|row| row.latest.state.unread && row.unread_count == 1));
+    let everything = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(2)?)
+        .await?;
+    assert_eq!(
+        i64::from(everything.total),
+        count,
+        "the unfiltered list is unchanged"
+    );
     Ok(())
 }
 
@@ -365,29 +454,6 @@ async fn the_unified_inbox_merges_accounts_and_pages_across_equal_arrival_times(
     assert_eq!(seen.len(), 10, "no conversation is skipped or repeated");
     let accounts: Vec<AccountId> = seen.iter().map(|(_, account, _)| *account).collect();
     assert!(accounts.contains(&ACCOUNT) && accounts.contains(&OTHER_ACCOUNT));
-
-    // And back again from the oldest page reaches the start in the same order.
-    let oldest_cursor = seen
-        .last()
-        .map(|&(received_at, account_id, message_id)| PageCursor {
-            received_at,
-            account_id,
-            message_id,
-        });
-    let oldest_cursor = oldest_cursor.ok_or("a last conversation")?;
-    let back = test
-        .engine
-        .conversation_page(
-            ConversationScope::UnifiedInbox,
-            PageRequest::new(PagePosition::NewerThan(oldest_cursor), 3)?,
-        )
-        .await?;
-    let back_keys: Vec<(i64, AccountId, MessageId)> = back
-        .conversations
-        .iter()
-        .map(|c| (c.latest.received_at, c.account_id, c.latest.id))
-        .collect();
-    assert_eq!(back_keys, seen[6..9]);
     Ok(())
 }
 

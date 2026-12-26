@@ -250,7 +250,7 @@ measurement and fixed, and the same harness re-run:
    pause, the log still grows until they do.
 2. **Every Inbox page was O(mailbox).** The planner drove from the mailbox's
    membership rows, looked up each message and sorted all of them: 20 ms at 100,000
-   messages and growing linearly. Pages now walk `messages_by_arrival` and check
+   messages and growing linearly. The original message list walked `messages_by_arrival` and checked
    membership per row: 0.06 ms in isolation. A rarely used mailbox (3 of 100,000
    messages) still scans, about 32 ms, which is acceptable while only the Inbox is
    paged. `COUNT(*)` for the total remains O(mailbox), about 2 ms at 100,000.
@@ -401,6 +401,23 @@ large-thread (120 messages) stress shapes after reopen.
   including worst-case durable write (11.3 ms) and common-word search (65.0 ms during
   import, 30.9 ms completed). This still measures the engine on synthetic data rather
   than native UI rendering or power-loss durability.
+
+## Conversation paging during import — 2026-12-26
+
+The release gate imported 100,000 synthetic messages plus 50 arrivals on macOS.
+The foreground loop read 50 Inbox conversations, searched and organized mail.
+For comparison, the same loop on `7ea9375e` read conversations and checked the
+stored message count for completion. Earlier runs measured individual messages.
+
+| Conversation page | Base p50 / p95 | One-way paging p50 / p95 |
+| --- | --- | --- |
+| Newest during import | 1.48 / 2.05 ms | 1.61 / 2.08 ms |
+| Newest after reopen | 1.04 / 1.57 ms | 0.98 / 1.59 ms |
+| Older after reopen | Unmeasured | 0.91 / 1.29 ms |
+
+All targets passed, including the 50 ms p95 budget for paging. The two runs
+imported 214 and 174 messages/s respectively. These are single runs on one
+machine. Filter-only search still uses `messages_by_arrival`.
 
 ## Raw MIME and attachment files — 2026-11-19
 

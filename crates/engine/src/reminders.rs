@@ -94,7 +94,6 @@ impl Engine {
             total,
             coverage,
             older: None,
-            newer: None,
         })
     }
 
