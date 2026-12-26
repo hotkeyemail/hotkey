@@ -59,7 +59,7 @@ pub use outgoing::{
     DEFAULT_UNDO_WINDOW, Draft, MAX_UNDO_WINDOW, OutgoingEntry, OutgoingId, OutgoingState,
     RestoredDraft,
 };
-pub use page::{Page, PageCursor, PagePosition, PageRequest};
+pub use page::{PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reminders::{Reminder, ReminderChange, ReminderCounts};
 pub use reply::ReplyMode;
@@ -362,22 +362,6 @@ impl Engine {
             // accounts rather than possibly inconsistent ones.
             Err(_) => Vec::new(),
         }
-    }
-
-    /// One page of the account's Inbox, newest first.
-    ///
-    /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, `InvalidPage` for a cursor
-    /// from another account, or `SourceUnavailable`.
-    pub async fn inbox(&self, account: AccountId, request: PageRequest) -> Result<Page, Error> {
-        if request
-            .cursor_account()
-            .is_some_and(|cursor| cursor != account)
-        {
-            return Err(Error::InvalidPage);
-        }
-        let store = self.readable(account)?;
-        Ok(store.inbox_page(account, request).await?)
     }
 
     /// # Errors

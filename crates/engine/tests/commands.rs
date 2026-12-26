@@ -9,12 +9,11 @@ use std::time::Duration;
 use common::{
     TestEngine, TestResult,
     fake_provider::{FakeProvider, Shape},
-    profile,
+    inbox_messages, profile,
 };
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, Command, Draft, Error, Folder, MessageTarget, Outcome, PageRequest,
-    SyncSettings,
+    AccountId, Change, Command, Draft, Error, Folder, MessageTarget, Outcome, SyncSettings,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -45,10 +44,10 @@ async fn connected(
             Arc::new(|_, _| {}),
         )
         .await?;
-    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let messages = inbox_messages(&test.engine, ACCOUNT).await?;
     let target = MessageTarget {
         account_id: ACCOUNT,
-        message_id: page.messages[0].id,
+        message_id: messages[0].id,
     };
     Ok((test, target))
 }
@@ -150,10 +149,10 @@ async fn an_account_without_organizing_refuses_every_organizing_command() -> Tes
     test.engine
         .synchronize_once(ACCOUNT, &provider, settings())
         .await?;
-    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let messages = inbox_messages(&test.engine, ACCOUNT).await?;
     let target = MessageTarget {
         account_id: ACCOUNT,
-        message_id: page.messages[0].id,
+        message_id: messages[0].id,
     };
     let changes = [
         Change::Move(Folder::Archive),
@@ -173,7 +172,7 @@ async fn an_account_without_organizing_refuses_every_organizing_command() -> Tes
         assert_eq!(result, Err(Error::OrganizeUnavailable), "{change:?}");
         let result = test
             .engine
-            .execute_thread(ACCOUNT, page.messages[0].thread_id, change.clone())
+            .execute_thread(ACCOUNT, messages[0].thread_id, change.clone())
             .await;
         assert_eq!(result.err(), Some(Error::OrganizeUnavailable), "{change:?}");
     }

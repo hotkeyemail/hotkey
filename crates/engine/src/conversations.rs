@@ -1,18 +1,16 @@
 //! Conversation lists: one row per thread, for one account's mailbox or for every
 //! account's Inbox together, plus unread counts.
 //!
-//! Lists are keyset pages like message pages. A conversation sits at the position
-//! of its newest message in the listed mailbox, ordered by arrival time, then
-//! account, then message ID, so a cross-account page is each account's rows merged
+//! Lists are keyset pages, read from the newest towards older mail. A conversation sits
+//! at the position of its newest message in the listed mailbox, ordered by arrival time,
+//! then account, then message ID, so a cross-account page is each account's rows merged
 //! in that one order and stays stable while synchronization adds mail.
 use std::sync::Arc;
 
-use crate::store::{
-    AccountStore, ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
-};
+use crate::store::{AccountStore, ConversationRecord, ListedMailbox, MailboxUnread};
 use crate::{
     AccountId, Category, Engine, Error, Mailbox, MailboxId, MailboxKind, MessageId, MessageSummary,
-    PageCursor, PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
+    PageCursor, PageRequest, Role, SyncCoverage, ThreadId,
 };
 
 /// A thread as a list row shows it. Message content: no `Debug`.
@@ -48,8 +46,6 @@ pub struct ConversationPage {
     pub coverage: SyncCoverage,
     /// The cursor for the next (older) page, if there is one.
     pub older: Option<PageCursor>,
-    /// The cursor for the previous (newer) page, if there is one.
-    pub newer: Option<PageCursor>,
 }
 
 /// What a conversation list covers.
@@ -176,7 +172,7 @@ impl Engine {
     ) -> Result<Source, Error> {
         Ok(Source {
             account,
-            store: self.readable_at(account, request.cursor_account())?,
+            store: self.readable_at(account, request.after().map(|cursor| cursor.account_id))?,
             listed,
         })
     }
@@ -221,57 +217,43 @@ async fn assemble_page(
     request: PageRequest,
 ) -> Result<ConversationPage, Error> {
     let page_size = usize::try_from(request.limit()).map_err(|_| Error::InvalidPage)?;
-    let unread_only = request.is_unread_only();
-
-    let mut position = request.position();
-    let mut candidates = gather(sources, position, unread_only, page_size + 1).await?;
-    if let PagePosition::NewerThan(_) = position {
-        let reached_newest = candidates.rows.len() <= page_size;
-        if reached_newest {
-            // Going back reached the start: show a full first page rather than the
-            // few conversations newer than the cursor.
-            position = PagePosition::Newest;
-            candidates = gather(sources, position, unread_only, page_size + 1).await?;
-        }
+    // One more row than the page holds tells whether older ones follow.
+    let row_limit = i64::from(request.limit()) + 1;
+    let mut conversations = Vec::new();
+    let mut total: u32 = 0;
+    for source in sources {
+        let position = older_than(source.account, request.after());
+        let slice = source
+            .store
+            .conversations(
+                &source.listed,
+                position,
+                request.is_unread_only(),
+                row_limit,
+            )
+            .await?
+            .ok_or(Error::MailboxNotFound)?;
+        total = total.saturating_add(slice.total);
+        conversations.extend(
+            slice
+                .records
+                .into_iter()
+                .map(|record| conversation_of(source.account, record)),
+        );
     }
-    let mut conversations = candidates.rows;
-    // After a newer-than read this is a reversal.
     sort_newest_first(&mut conversations);
-    let beyond_page = conversations.len() > page_size;
-
-    let (has_older, has_newer) = match position {
-        PagePosition::Newest => {
-            conversations.truncate(page_size);
-            (beyond_page, false)
-        }
-        PagePosition::OlderThan(_) => {
-            conversations.truncate(page_size);
-            // The cursor came from the newer neighbor, which is still listed unless
-            // it has since left the mailbox; asking for it then lands on page one.
-            (beyond_page, true)
-        }
-        PagePosition::NewerThan(_) => {
-            // The rows are the nearest ones; the farthest candidate was only a probe.
-            let keep_from = conversations.len().saturating_sub(page_size);
-            conversations.drain(..keep_from);
-            (true, beyond_page)
-        }
-    };
+    let has_older = conversations.len() > page_size;
+    conversations.truncate(page_size);
     let older = conversations
         .last()
         .filter(|_| has_older)
         .map(Conversation::cursor);
-    let newer = conversations
-        .first()
-        .filter(|_| has_newer)
-        .map(Conversation::cursor);
     let coverage = least_coverage(sources.iter().map(|source| &source.store)).await?;
     Ok(ConversationPage {
         conversations,
-        total: candidates.total,
+        total,
         coverage,
         older,
-        newer,
     })
 }
 
@@ -295,42 +277,6 @@ pub(crate) async fn least_coverage(
         coverages.push(store.sync_coverage().await?);
     }
     Ok(least_complete(coverages.into_iter()))
-}
-
-/// Rows from every source beyond one position, and the lists' total.
-struct Candidates {
-    rows: Vec<Conversation>,
-    total: u32,
-}
-
-/// Up to `limit` rows from each source beyond `position`, unordered between sources.
-async fn gather(
-    sources: &[Source],
-    position: PagePosition,
-    unread_only: bool,
-    limit: usize,
-) -> Result<Candidates, Error> {
-    let limit = i64::try_from(limit).map_err(|_| Error::InvalidPage)?;
-    let mut candidates = Candidates {
-        rows: Vec::new(),
-        total: 0,
-    };
-    for source in sources {
-        let walk = walk_for(source.account, position);
-        let slice = source
-            .store
-            .conversations(&source.listed, walk, unread_only, limit)
-            .await?
-            .ok_or(Error::MailboxNotFound)?;
-        candidates.total = candidates.total.saturating_add(slice.total);
-        candidates.rows.extend(
-            slice
-                .records
-                .into_iter()
-                .map(|record| conversation_of(source.account, record)),
-        );
-    }
-    Ok(candidates)
 }
 
 pub(crate) fn conversation_of(account: AccountId, record: ConversationRecord) -> Conversation {
@@ -367,31 +313,5 @@ pub(crate) fn older_than(account: AccountId, after: Option<PageCursor>) -> PageC
         received_at,
         account_id: account,
         message_id,
-    }
-}
-
-/// The walk one account performs for a page position of the merged order.
-fn walk_for(account: AccountId, position: PagePosition) -> ConversationWalk {
-    let older = |after| {
-        let position = older_than(account, after);
-        ConversationWalk::OlderThan {
-            received_at: position.received_at,
-            message_id: i64::from(position.message_id.0),
-        }
-    };
-    match position {
-        PagePosition::Newest => older(None),
-        PagePosition::OlderThan(cursor) => older(Some(cursor)),
-        PagePosition::NewerThan(cursor) => {
-            let message_id = match account.cmp(&cursor.account_id) {
-                std::cmp::Ordering::Greater => 0,
-                std::cmp::Ordering::Equal => i64::from(cursor.message_id.0),
-                std::cmp::Ordering::Less => i64::MAX,
-            };
-            ConversationWalk::NewerThan {
-                received_at: cursor.received_at,
-                message_id,
-            }
-        }
     }
 }

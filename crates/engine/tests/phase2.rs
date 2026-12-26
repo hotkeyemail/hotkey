@@ -19,14 +19,18 @@ use common::{TestEngine, TestResult, profile};
 use hotkey_engine::budget::{BudgetConfig, Lane, RequestBudget};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, MessageId, MessageTarget, Outcome, PagePosition,
-    PageRequest, SyncCoverage, SyncEvent, SyncSettings,
+    AccountId, Change, Command, ConversationScope, Engine, MessageId, MessageTarget, Outcome,
+    PagePosition, PageRequest, SyncCoverage, SyncEvent, SyncSettings,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 const ACCOUNT: AccountId = AccountId(1);
+const INBOX: ConversationScope<'static> = ConversationScope::Mailbox {
+    account: ACCOUNT,
+    mailbox: None,
+};
 /// A typical round trip to the provider.
 const LATENCY: Duration = Duration::from_millis(250);
 /// A scheduling test's allowance, multiplied so that quota is never what it waits for.
@@ -99,27 +103,32 @@ where
     Ok(None)
 }
 
-/// The oldest Inbox message currently stored.
+/// The oldest Inbox message currently stored; the provider starts a thread for each.
 async fn oldest_message(engine: &Engine) -> Result<MessageId, Box<dyn Error>> {
     let mut position = PagePosition::Newest;
     loop {
         let page = engine
-            .inbox(ACCOUNT, PageRequest::new(position, 100)?)
+            .conversation_page(INBOX, PageRequest::new(position, 100)?)
             .await?;
         match page.older {
             Some(older) => position = PagePosition::OlderThan(older),
-            None => return Ok(page.messages.last().ok_or("an empty inbox")?.id),
+            None => {
+                let oldest = page.conversations.last().ok_or("an empty inbox")?;
+                return Ok(oldest.latest.id);
+            }
         }
     }
 }
 
 async fn record_change(engine: &Engine) -> Result<(), Box<dyn Error>> {
-    let newest = engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let newest = engine
+        .conversation_page(INBOX, PageRequest::newest(1)?)
+        .await?;
     let Outcome::Recorded { .. } = engine
         .execute(Command {
             target: MessageTarget {
                 account_id: ACCOUNT,
-                message_id: newest.messages[0].id,
+                message_id: newest.conversations[0].latest.id,
             },
             change: Change::SetUnread(false),
         })

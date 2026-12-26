@@ -6,7 +6,7 @@ use std::time::Duration;
 use common::{
     TestEngine, TestResult,
     fake_provider::{FakeProvider, Shape},
-    profile,
+    inbox_messages, profile,
 };
 use hotkey_engine::provider::{MailProvider, ProviderError};
 use hotkey_engine::{
@@ -45,10 +45,10 @@ async fn connected(
             Arc::new(|_, _| {}),
         )
         .await?;
-    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let messages = inbox_messages(&test.engine, ACCOUNT).await?;
     let target = MessageTarget {
         account_id: ACCOUNT,
-        message_id: page.messages[0].id,
+        message_id: messages[0].id,
     };
     Ok((test, provider, target))
 }
@@ -342,10 +342,7 @@ async fn spam_moves_and_restores_through_the_provider() -> TestResult {
     );
     let message = engine.message(ACCOUNT, target.message_id).await?;
     assert_eq!(message.state.folder, Folder::Spam);
-    assert_eq!(
-        engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?.total,
-        0
-    );
+    assert!(inbox_messages(engine, ACCOUNT).await?.is_empty());
 
     let not_spam = engine
         .execute(Command {
@@ -426,12 +423,7 @@ async fn a_folder_provider_without_an_archive_refuses_to_delete_a_folder_that_ho
         .await?;
     let created = test.engine.create_folder(ACCOUNT, "Receipts").await?;
 
-    let id = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(1)?)
-        .await?
-        .messages[0]
-        .id;
+    let id = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
     let moved = test
         .engine
         .execute(Command {

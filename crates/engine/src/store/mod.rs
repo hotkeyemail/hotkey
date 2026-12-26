@@ -2,7 +2,7 @@
 //! messages live on the server, and the changes awaiting synchronization.
 //!
 //! `AccountStore` is one type whose methods are grouped by responsibility into
-//! submodules: mailboxes, messages, paging, sync state, locations and the outbox.
+//! submodules: mailboxes, messages, conversations, sync state, locations and the outbox.
 //!
 //! Callers see typed reads and writes. SQLx types, SQL, migrations and connection
 //! handling stay inside this module.
@@ -20,7 +20,6 @@ mod mailboxes;
 mod messages;
 mod outbox;
 mod outgoing;
-mod paging;
 mod provider_counts;
 mod raw;
 mod recipients;
@@ -31,9 +30,7 @@ mod snippet;
 mod sync_state;
 mod unsubscribe;
 
-pub(crate) use conversations::{
-    ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
-};
+pub(crate) use conversations::{ConversationRecord, ListedMailbox, MailboxUnread};
 pub(crate) use drafts::{DraftRecord, DraftThreading, ImportedDraft, LinkedDraft};
 pub(crate) use files::{AttachedFile, FileFailure, FileSource, Link, ReceivedTarget};
 pub(crate) use messages::ReplyContext;

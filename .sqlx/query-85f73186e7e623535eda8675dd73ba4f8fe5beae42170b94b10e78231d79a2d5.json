@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                                  sender_name, sender_address, subject, snippet, body_complete,\n                                  unread,\n                                  (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                                   WHERE membership.message_id = messages.message_id)\n                                      AS \"mailbox_ids?: String\"\n                           FROM message_mailboxes AS member\n                           JOIN messages ON messages.message_id = member.message_id\n                           WHERE member.mailbox_id = ?\n                             AND (received_at, messages.message_id) < (?, ?)\n                             AND (? = 0 OR messages.unread)\n                           ORDER BY received_at DESC, messages.message_id DESC\n                           LIMIT ?",
+  "query": "\nSELECT messages.message_id AS \"message_id!\", messages.thread_id, messages.received_at,\n       messages.sender_name, messages.sender_address, messages.subject, messages.snippet,\n       messages.body_complete, messages.unread,\n       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n        WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id) AS \"message_count!: i64\",\n       (SELECT COUNT(*) FROM messages AS sibling\n        WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n           AS \"unread_count!: i64\"\nFROM json_each(?1) AS chosen\n         JOIN messages ON messages.message_id = chosen.value\n         ORDER BY messages.received_at DESC, messages.message_id DESC",
   "describe": {
     "columns": [
       {
@@ -107,10 +107,22 @@
         "ordinal": 9,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "message_count!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "unread_count!: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 5
+      "Right": 1
     },
     "nullable": [
       false,
@@ -122,8 +134,10 @@
       false,
       false,
       false,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "f891d3d2974442a4e8f55dd8d5ea36f815fd89b0adac1aa3b4a89222081d140a"
+  "hash": "85f73186e7e623535eda8675dd73ba4f8fe5beae42170b94b10e78231d79a2d5"
 }

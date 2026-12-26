@@ -1,9 +1,9 @@
 //! Cross-provider recovery: credentials fail while mail and queued intent survive.
 mod common;
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, profile, target};
+use common::{TestEngine, TestResult, inbox_messages, profile, target};
 use hotkey_engine::provider::{MailProvider, ProviderError};
-use hotkey_engine::{AccountId, Change, Command, Engine, PageRequest, SyncFailure, SyncSettings};
+use hotkey_engine::{AccountId, Change, Command, Engine, SyncFailure, SyncSettings};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -19,12 +19,7 @@ async fn revoked_credentials_and_expired_history_preserve_offline_intent() -> Te
         test.engine
             .synchronize_once(AccountId(1), &provider, SyncSettings::default())
             .await?;
-        let first = test
-            .engine
-            .inbox(AccountId(1), PageRequest::newest(10)?)
-            .await?
-            .messages[0]
-            .id;
+        let first = inbox_messages(&test.engine, AccountId(1)).await?[0].id;
         let _ = test
             .engine
             .execute(Command {
@@ -51,10 +46,7 @@ async fn revoked_credentials_and_expired_history_preserve_offline_intent() -> Te
                 .synchronize_once(AccountId(1), &provider, SyncSettings::default())
                 .await?;
         }
-        let page = reopened
-            .inbox(AccountId(1), PageRequest::newest(10)?)
-            .await?;
-        assert_eq!(page.total, 2);
+        assert_eq!(inbox_messages(&reopened, AccountId(1)).await?.len(), 2);
         assert!(!reopened.message(AccountId(1), first).await?.state.unread);
         let receipts = reopened.outbox(AccountId(1), None).await?.entries;
         assert_eq!(receipts.len(), 1);
@@ -79,34 +71,19 @@ async fn deleting_a_parent_keeps_its_thread_placeholder_for_a_later_reply() -> T
     test.engine
         .synchronize_once(AccountId(1), &provider, SyncSettings::default())
         .await?;
-    let thread = test
-        .engine
-        .inbox(AccountId(1), PageRequest::newest(10)?)
-        .await?
-        .messages[0]
-        .thread_id;
+    let thread = inbox_messages(&test.engine, AccountId(1)).await?[0].thread_id;
     provider.delete("parent");
     test.engine
         .synchronize_once(AccountId(1), &provider, SyncSettings::default())
         .await?;
-    assert!(
-        test.engine
-            .inbox(AccountId(1), PageRequest::newest(10)?)
-            .await?
-            .messages
-            .is_empty()
-    );
+    assert!(inbox_messages(&test.engine, AccountId(1)).await?.is_empty());
     provider.deliver("reply", "Reply", 20);
     provider.set_raw("reply", b"Message-ID: <reply@example.test>\r\nIn-Reply-To: <parent@example.test>\r\nSubject: Reply\r\n\r\nBody".to_vec());
     test.engine
         .synchronize_once(AccountId(1), &provider, SyncSettings::default())
         .await?;
     assert_eq!(
-        test.engine
-            .inbox(AccountId(1), PageRequest::newest(10)?)
-            .await?
-            .messages[0]
-            .thread_id,
+        inbox_messages(&test.engine, AccountId(1)).await?[0].thread_id,
         thread
     );
     Ok(())

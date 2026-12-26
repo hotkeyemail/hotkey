@@ -9,13 +9,15 @@ pub mod fake_provider;
 pub mod lane_probe;
 pub mod sim_gmail;
 
+use std::cmp::Reverse;
 use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, MailboxId, MessageId, MessageTarget,
-    NewMailbox, NewMessage, ReplyHeaders, Role,
+    AccountId, AccountProfile, Capabilities, ConversationScope, Engine, Error, MailboxId, Message,
+    MessageId, MessageTarget, NewMailbox, NewMessage, PagePosition, PageRequest, ReplyHeaders,
+    Role,
 };
 
 pub type TestResult = Result<(), Box<dyn StdError>>;
@@ -82,6 +84,37 @@ pub fn label_mailboxes() -> Vec<NewMailbox> {
             ..NewMailbox::default()
         },
     ]
+}
+
+/// Every message in the account's Inbox, newest first, for tests about single messages.
+/// They are read as the app reads them: every page of the conversation list, then each
+/// conversation. The list leaves out reminded conversations, so this does too.
+pub async fn inbox_messages(engine: &Engine, account: AccountId) -> Result<Vec<Message>, Error> {
+    let scope = ConversationScope::Mailbox {
+        account,
+        mailbox: None,
+    };
+    let mut messages = Vec::new();
+    let mut position = PagePosition::Newest;
+    loop {
+        let request = PageRequest::new(position, PageRequest::MAX_LIMIT)?;
+        let page = engine.conversation_page(scope, request).await?;
+        for conversation in &page.conversations {
+            messages.extend(engine.thread(account, conversation.thread_id).await?);
+        }
+        match page.older {
+            Some(older) => position = PagePosition::OlderThan(older),
+            None => break,
+        }
+    }
+    let mailboxes = engine.mailboxes(account).await?;
+    let inbox = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.role == Some(Role::Inbox))
+        .map(|mailbox| mailbox.id);
+    messages.retain(|message| inbox.is_some_and(|inbox| message.mailboxes.contains(&inbox)));
+    messages.sort_by_key(|message| Reverse((message.received_at, message.id)));
+    Ok(messages)
 }
 
 /// An engine whose accounts directory is deleted when this is dropped.

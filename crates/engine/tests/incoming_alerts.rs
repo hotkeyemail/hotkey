@@ -2,10 +2,10 @@ mod common;
 use common::{
     TestEngine, TestResult,
     fake_provider::{FakeProvider, Shape},
-    profile,
+    inbox_messages, profile,
 };
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{AccountId, Engine, NewMailbox, PageRequest, Role, SyncSettings};
+use hotkey_engine::{AccountId, Engine, NewMailbox, Role, SyncSettings};
 use std::sync::Arc;
 const ACCOUNT: AccountId = AccountId(1);
 
@@ -148,13 +148,7 @@ async fn claiming_while_disabled_discards_a_bounded_burst_without_a_backlog() ->
             .await?
             .is_none()
     );
-    assert_eq!(
-        test.engine
-            .inbox(ACCOUNT, PageRequest::newest(1)?)
-            .await?
-            .total,
-        140
-    );
+    assert_eq!(inbox_messages(&test.engine, ACCOUNT).await?.len(), 140);
     pool.close().await;
     Ok(())
 }

@@ -3,11 +3,9 @@ mod common;
 use std::sync::Arc;
 
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, profile, synthetic_message};
+use common::{TestEngine, TestResult, inbox_messages, profile, synthetic_message};
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{
-    AccountId, Engine, MailboxId, NewMessage, PageRequest, SignalKind, SyncSettings, ThreadId,
-};
+use hotkey_engine::{AccountId, Engine, MailboxId, NewMessage, SignalKind, SyncSettings, ThreadId};
 
 const ACCOUNT: AccountId = AccountId(1);
 const INBOX: MailboxId = MailboxId(1);
@@ -110,12 +108,7 @@ async fn a_body_downloaded_by_sync_is_analyzed_and_survives_a_restart() -> TestR
     test.engine
         .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
         .await?;
-    let id = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(10)?)
-        .await?
-        .messages[0]
-        .id;
+    let id = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
     let thread = thread_of(&test.engine, id).await?;
     let found = test.engine.thread_signals(ACCOUNT, thread).await?;
     assert_eq!(found.len(), 1);

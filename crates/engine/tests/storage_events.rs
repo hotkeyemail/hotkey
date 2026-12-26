@@ -2,10 +2,12 @@
 //! could not be migrated being reported instead of only listed as unavailable.
 mod common;
 
-use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
+use common::{
+    FULL_ACCESS, TestEngine, TestResult, inbox_messages, label_mailboxes, profile,
+    synthetic_message,
+};
 use hotkey_engine::{
-    AccountId, Engine, Error, MessageId, NewMessage, PageRequest, SearchScope, StorageEvent,
-    StorageProblem,
+    AccountId, Engine, Error, MessageId, NewMessage, SearchScope, StorageEvent, StorageProblem,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
@@ -170,7 +172,7 @@ async fn a_failed_migration_is_reported_keeps_the_database_and_retries_on_the_ne
         Some(Error::SourceUnavailable)
     );
     assert_eq!(
-        engine.inbox(ACCOUNT, PageRequest::newest(10)?).await.err(),
+        inbox_messages(&engine, ACCOUNT).await.err(),
         Some(Error::SourceUnavailable)
     );
 

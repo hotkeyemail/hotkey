@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape, raw_message};
-use common::{TestEngine, TestResult, profile};
+use common::{TestEngine, TestResult, inbox_messages, profile};
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{AccountId, Error, MessageId, PageRequest, SyncSettings};
+use hotkey_engine::{AccountId, Error, MessageId, SyncSettings};
 
 const ACCOUNT: AccountId = AccountId(1);
 
@@ -37,11 +37,8 @@ async fn synced(
 }
 
 async fn id_of(test: &TestEngine, subject: &str) -> Result<MessageId, Box<dyn std::error::Error>> {
-    let page = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(100)?)
-        .await?;
-    page.messages
+    inbox_messages(&test.engine, ACCOUNT)
+        .await?
         .into_iter()
         .find(|message| message.subject == subject)
         .map(|message| message.id)

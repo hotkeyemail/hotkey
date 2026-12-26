@@ -3,11 +3,13 @@ use std::path::{Path, PathBuf};
 
 use sqlx::{Connection, SqliteConnection};
 
-use super::{AccountStore, DATABASE_FILE, MIGRATOR, StoreError};
+use super::conversations::ConversationSlice;
+use super::{AccountStore, DATABASE_FILE, ListedMailbox, MIGRATOR, StoreError};
+use crate::conversations::older_than;
 use crate::organize::MembershipModel;
 use crate::{
-    Change, Error, Folder, MailboxId, MessageId, NewMailbox, NewMessage, Page, PageCursor,
-    PagePosition, PageRequest, RemoteLocation, Role,
+    Change, Error, Folder, MailboxId, MessageId, NewMailbox, NewMessage, PageCursor,
+    RemoteLocation, Role,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -89,15 +91,12 @@ fn located(received_at: i64, mailboxes: &[MailboxId], reference: &str) -> NewMes
 
 const ACCOUNT: crate::AccountId = crate::AccountId(1);
 
-fn first_page() -> Result<PageRequest, Error> {
-    PageRequest::newest(10)
-}
-
-fn arrivals(page: &Page) -> Vec<i64> {
-    page.messages
-        .iter()
-        .map(|message| message.received_at)
-        .collect()
+/// The Inbox list, which here always fits one page.
+async fn inbox_list(store: &AccountStore) -> Result<ConversationSlice, StoreError> {
+    let slice = store
+        .conversations(&ListedMailbox::Inbox, older_than(ACCOUNT, None), false, 10)
+        .await?;
+    Ok(slice.expect("the Inbox list always exists"))
 }
 
 #[tokio::test]
@@ -204,118 +203,7 @@ async fn a_message_in_an_unknown_mailbox_stores_nothing() -> TestResult {
         .await;
 
     assert!(matches!(result, Err(Error::MailboxNotFound)));
-    assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 0);
-    Ok(())
-}
-
-#[tokio::test]
-async fn the_inbox_lists_newest_first() -> TestResult {
-    let directory = DisposableDirectory::new("inbox-order")?;
-    let (store, [inbox, trash, _]) = labelled_store(&directory.0).await?;
-    store
-        .add_messages(&[
-            message(10, &[inbox]),
-            message(30, &[inbox]),
-            message(20, &[trash]),
-        ])
-        .await?;
-
-    let page = store.inbox_page(ACCOUNT, first_page()?).await?;
-
-    assert_eq!((arrivals(&page), page.total), (vec![30, 10], 2));
-    assert_eq!(
-        (page.older, page.newer),
-        (None, None),
-        "one page, nothing either side"
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn pages_walk_older_and_back_newer() -> TestResult {
-    let directory = DisposableDirectory::new("keyset")?;
-    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    let messages: Vec<NewMessage> = (1..=7).map(|arrival| message(arrival, &[inbox])).collect();
-    store.add_messages(&messages).await?;
-    let page_of_three = |position| PageRequest::new(position, 3);
-
-    let first = store
-        .inbox_page(ACCOUNT, page_of_three(PagePosition::Newest)?)
-        .await?;
-    assert_eq!(arrivals(&first), [7, 6, 5]);
-    assert_eq!(first.newer, None);
-    let older = first.older.ok_or("a second page")?;
-    assert_eq!(older.account_id, ACCOUNT);
-
-    let second = store
-        .inbox_page(ACCOUNT, page_of_three(PagePosition::OlderThan(older))?)
-        .await?;
-    assert_eq!(arrivals(&second), [4, 3, 2]);
-    let third_cursor = second.older.ok_or("a third page")?;
-    let third = store
-        .inbox_page(
-            ACCOUNT,
-            page_of_three(PagePosition::OlderThan(third_cursor))?,
-        )
-        .await?;
-    assert_eq!(arrivals(&third), [1]);
-    assert_eq!(third.older, None);
-
-    let newer = third.newer.ok_or("a newer page")?;
-    let back = store
-        .inbox_page(ACCOUNT, page_of_three(PagePosition::NewerThan(newer))?)
-        .await?;
-    assert_eq!(arrivals(&back), [4, 3, 2]);
-    assert_eq!(back.total, 7);
-    Ok(())
-}
-
-#[tokio::test]
-async fn new_mail_does_not_shift_an_older_page() -> TestResult {
-    let directory = DisposableDirectory::new("keyset-stable")?;
-    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    let messages: Vec<NewMessage> = (1..=6)
-        .map(|arrival| message(arrival * 10, &[inbox]))
-        .collect();
-    store.add_messages(&messages).await?;
-    let first = store.inbox_page(ACCOUNT, PageRequest::newest(3)?).await?;
-    let older = first.older.ok_or("a second page")?;
-
-    // Mail arrives while the first page is showing.
-    store.add_messages(&[message(100, &[inbox])]).await?;
-
-    let second_page = PageRequest::new(PagePosition::OlderThan(older), 3)?;
-    let second = store.inbox_page(ACCOUNT, second_page).await?;
-    assert_eq!(
-        arrivals(&second),
-        [30, 20, 10],
-        "no message repeats or goes missing"
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn going_back_past_the_start_shows_the_full_newest_page() -> TestResult {
-    let directory = DisposableDirectory::new("keyset-start")?;
-    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    let messages: Vec<NewMessage> = (1..=5).map(|arrival| message(arrival, &[inbox])).collect();
-    let ids = store.add_messages(&messages).await?;
-    let after_fourth = PageCursor {
-        received_at: 4,
-        account_id: ACCOUNT,
-        message_id: ids[3],
-    };
-    let second_page = PageRequest::new(PagePosition::OlderThan(after_fourth), 3)?;
-    let second = store.inbox_page(ACCOUNT, second_page).await?;
-    assert_eq!(arrivals(&second), [3, 2, 1]);
-
-    // Only two messages are newer than that page, but going back still shows a
-    // full page.
-    let newer = second.newer.ok_or("a newer page")?;
-    let previous_page = PageRequest::new(PagePosition::NewerThan(newer), 3)?;
-    let back = store.inbox_page(ACCOUNT, previous_page).await?;
-    assert_eq!(arrivals(&back), [5, 4, 3]);
-    assert_eq!(back.newer, None);
+    assert_eq!(inbox_list(&store).await?.total, 0);
     Ok(())
 }
 
@@ -446,10 +334,10 @@ async fn mail_from_the_single_folder_schema_carries_over() -> TestResult {
         roles,
         [Some(Role::Inbox), Some(Role::Archive), Some(Role::Trash)]
     );
-    let inbox = store.inbox_page(ACCOUNT, first_page()?).await?;
+    let inbox = inbox_list(&store).await?;
     assert_eq!(inbox.total, 1);
-    assert_eq!(inbox.messages[0].subject, "Kept in the inbox");
-    assert!(inbox.messages[0].state.unread);
+    assert_eq!(inbox.records[0].latest.subject, "Kept in the inbox");
+    assert!(inbox.records[0].latest.state.unread);
     let archived = store
         .message(MessageId(2))
         .await?
@@ -464,7 +352,7 @@ async fn an_empty_account_gets_no_invented_mailboxes() -> TestResult {
     let directory = DisposableDirectory::new("empty")?;
     let store = AccountStore::open(&directory.0).await?;
     assert!(store.mailboxes().await?.is_empty());
-    assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 0);
+    assert_eq!(inbox_list(&store).await?.total, 0);
     Ok(())
 }
 
@@ -691,8 +579,11 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
         matches!(refused, Err(Error::SourceUnavailable)),
         "a write that cannot be saved is reported, never acknowledged"
     );
-    let page = store.inbox_page(ACCOUNT, first_page()?).await?;
-    assert_eq!(page.total, 2, "nothing was partly stored");
+    assert_eq!(
+        inbox_list(&store).await?.total,
+        2,
+        "nothing was partly stored"
+    );
     assert_eq!(thread_count(&store).await?, 2);
     let hits = search(&store, "\"needle\"*").await?;
     assert!(hits.is_empty(), "no search entry without its message");
@@ -704,7 +595,7 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
         ..located(3, &[inbox], "too-big")
     };
     store.add_messages(&[retried]).await?;
-    assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 3);
+    assert_eq!(inbox_list(&store).await?.total, 3);
     assert_eq!(search(&store, "\"needle\"*").await?.len(), 1);
     // Raises an error if the index disagrees with the messages it covers.
     let mut guard = store.writer.lock().await;
@@ -909,90 +800,6 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
     Ok(())
 }
 
-/// Checks one page: its rows, the whole list's total, and a cursor at each edge that
-/// has a neighbor.
-fn assert_message_page(
-    page: &Page,
-    expected: &[MessageId],
-    total: usize,
-    (has_newer, has_older): (bool, bool),
-) -> TestResult {
-    let rows: Vec<MessageId> = page.messages.iter().map(|message| message.id).collect();
-    assert_eq!(rows, expected);
-    assert_eq!(usize::try_from(page.total)?, total);
-    let newer = page.newer.map(|cursor| cursor.message_id);
-    let older = page.older.map(|cursor| cursor.message_id);
-    assert_eq!(newer, expected.first().copied().filter(|_| has_newer));
-    assert_eq!(older, expected.last().copied().filter(|_| has_older));
-    Ok(())
-}
-
-/// Reads every Inbox page towards the oldest message, then back to the newest.
-/// `expected` holds the whole Inbox, newest first.
-async fn assert_inbox_walks_both_ways(
-    store: &AccountStore,
-    page_size: u32,
-    expected: &[MessageId],
-) -> TestResult {
-    let pages: Vec<&[MessageId]> = expected.chunks(usize::try_from(page_size)?).collect();
-    let last = pages.len() - 1;
-
-    let mut page = store
-        .inbox_page(ACCOUNT, PageRequest::newest(page_size)?)
-        .await?;
-    assert_message_page(&page, pages[0], expected.len(), (false, last > 0))?;
-    for (index, rows) in pages.iter().enumerate().skip(1) {
-        let position = PagePosition::OlderThan(page.older.ok_or("an older page")?);
-        page = store
-            .inbox_page(ACCOUNT, PageRequest::new(position, page_size)?)
-            .await?;
-        assert_message_page(&page, rows, expected.len(), (true, index < last))?;
-    }
-    for (index, rows) in pages.iter().enumerate().rev().skip(1) {
-        let position = PagePosition::NewerThan(page.newer.ok_or("a newer page")?);
-        page = store
-            .inbox_page(ACCOUNT, PageRequest::new(position, page_size)?)
-            .await?;
-        assert_message_page(&page, rows, expected.len(), (index > 0, true))?;
-    }
-    Ok(())
-}
-
-/// Stores `count` Inbox messages, up to seven arriving at once and each followed by one
-/// in Trash. Returns the Inbox messages, newest first.
-async fn fill_inbox_with_ties(
-    store: &AccountStore,
-    [inbox, trash, _]: [MailboxId; 3],
-    count: i64,
-) -> Result<Vec<MessageId>, Error> {
-    let messages: Vec<NewMessage> = (1..=count)
-        .flat_map(|index| [message(index / 7, &[inbox]), message(index / 7, &[trash])])
-        .collect();
-    let ids = store.add_messages(&messages).await?;
-    Ok(ids.into_iter().step_by(2).rev().collect())
-}
-
-#[tokio::test]
-async fn a_small_inbox_walks_both_ways_without_gaps_or_repeats() -> TestResult {
-    let directory = DisposableDirectory::new("inbox-walk-small")?;
-    let (store, mailboxes) = labelled_store(&directory.0).await?;
-    let expected = fill_inbox_with_ties(&store, mailboxes, 12).await?;
-
-    assert_inbox_walks_both_ways(&store, 4, &expected).await?;
-    assert_inbox_walks_both_ways(&store, 5, &expected).await
-}
-
-#[tokio::test]
-async fn a_large_inbox_walks_both_ways_without_gaps_or_repeats() -> TestResult {
-    let directory = DisposableDirectory::new("inbox-walk-large")?;
-    let (store, mailboxes) = labelled_store(&directory.0).await?;
-    // Past SMALL_MAILBOX, so pages walk arrival order instead of membership.
-    let expected = fill_inbox_with_ties(&store, mailboxes, 2_500).await?;
-
-    assert_inbox_walks_both_ways(&store, 100, &expected).await?;
-    assert_inbox_walks_both_ways(&store, 99, &expected).await
-}
-
 #[tokio::test]
 async fn a_push_that_finishes_after_the_draft_is_gone_leaves_its_copy_to_be_deleted() -> TestResult
 {
@@ -1026,89 +833,13 @@ async fn a_push_that_finishes_after_the_draft_is_gone_leaves_its_copy_to_be_dele
     Ok(())
 }
 
-/// `count` messages arriving at times 1..=count; every `step`th one is unread.
-fn mailbox_with_some_unread(inbox: MailboxId, count: i64, step: i64) -> Vec<NewMessage> {
-    (1..=count)
-        .map(|arrival| NewMessage {
-            unread: arrival % step == 0,
-            ..message(arrival, &[inbox])
-        })
-        .collect()
-}
-
-async fn assert_unread_pages_are_filtered_and_counted(
-    store: &AccountStore,
-    expected: &[i64],
-    unread_total: usize,
-) -> TestResult {
-    let page_of_two = |position| PageRequest::new(position, 2).map(|page| page.unread_only(true));
-
-    let first = store
-        .inbox_page(ACCOUNT, page_of_two(PagePosition::Newest)?)
-        .await?;
-    assert_eq!(arrivals(&first), expected[..2]);
-    assert_eq!(usize::try_from(first.total)?, unread_total, "unread total");
-    assert_eq!(first.newer, None);
-    let older = first.older.ok_or("a second unread page")?;
-    let second = store
-        .inbox_page(ACCOUNT, page_of_two(PagePosition::OlderThan(older))?)
-        .await?;
-    assert_eq!(arrivals(&second), expected[2..4]);
-    let newer = second.newer.ok_or("a way back to the first page")?;
-    let back = store
-        .inbox_page(ACCOUNT, page_of_two(PagePosition::NewerThan(newer))?)
-        .await?;
-    assert_eq!(arrivals(&back), expected[..2]);
-    assert!(
-        first
-            .messages
-            .iter()
-            .chain(&second.messages)
-            .all(|message| message.state.unread)
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn an_unread_page_holds_and_counts_only_unread_messages_in_a_small_mailbox() -> TestResult {
-    let directory = DisposableDirectory::new("unread-small")?;
-    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    store
-        .add_messages(&mailbox_with_some_unread(inbox, 30, 3))
-        .await?;
-
-    // 10 unread messages: 30, 27, ... 3.
-    assert_unread_pages_are_filtered_and_counted(&store, &[30, 27, 24, 21], 10).await?;
-
-    let everything = store.inbox_page(ACCOUNT, first_page()?).await?;
-    assert_eq!(everything.total, 30, "the unfiltered list is unchanged");
-    Ok(())
-}
-
-#[tokio::test]
-async fn an_unread_page_holds_and_counts_only_unread_messages_in_a_large_mailbox() -> TestResult {
-    let directory = DisposableDirectory::new("unread-large")?;
-    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    // Past SMALL_MAILBOX, so pages walk arrival order instead of membership.
-    store
-        .add_messages(&mailbox_with_some_unread(inbox, 2_100, 50))
-        .await?;
-
-    assert_unread_pages_are_filtered_and_counted(&store, &[2_100, 2_050, 2_000, 1_950], 42).await?;
-    Ok(())
-}
-
 /// How many conversations the list of `mailbox` says it holds.
 async fn list_total(
     store: &AccountStore,
     mailbox: MailboxId,
     unread_only: bool,
 ) -> Result<u32, Box<dyn std::error::Error>> {
-    use super::{ConversationWalk, ListedMailbox};
-    let newest = ConversationWalk::OlderThan {
-        received_at: i64::MAX,
-        message_id: i64::MAX,
-    };
+    let newest = older_than(ACCOUNT, None);
     let slice = store
         .conversations(&ListedMailbox::Specific(mailbox), newest, unread_only, 1)
         .await?
@@ -1243,7 +974,6 @@ async fn unstarring_removes_color_membership_locally_and_from_the_provider_batch
 
 #[tokio::test]
 async fn unknown_stored_kinds_still_list_as_labels_with_descendants() -> TestResult {
-    use super::{ConversationWalk, ListedMailbox};
     let directory = DisposableDirectory::new("unknown-folder-kind")?;
     let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
     let child = store
@@ -1263,15 +993,7 @@ async fn unknown_stored_kinds_still_list_as_labels_with_descendants() -> TestRes
         ListedMailbox::Folder("Projects".into()),
     ] {
         let page = store
-            .conversations(
-                &listed,
-                ConversationWalk::OlderThan {
-                    received_at: i64::MAX,
-                    message_id: i64::MAX,
-                },
-                false,
-                20,
-            )
+            .conversations(&listed, older_than(ACCOUNT, None), false, 20)
             .await?
             .ok_or("folder")?;
         assert_eq!(page.total, 1);
@@ -1864,7 +1586,6 @@ async fn assert_projection_matches_source(store: &AccountStore) -> TestResult {
 
 #[tokio::test]
 async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database() -> TestResult {
-    use super::{ConversationWalk, ListedMailbox};
     let directory = DisposableDirectory::new("backfill-0031")?;
     let options = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(directory.0.join(DATABASE_FILE))
@@ -1915,11 +1636,7 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
             .is_file()
     );
 
-    let all_older = ConversationWalk::OlderThan {
-        received_at: i64::MAX,
-        message_id: i64::MAX,
-    };
-
+    let all_older = older_than(ACCOUNT, None);
     let inbox_page = store
         .conversations(&ListedMailbox::Inbox, all_older, false, 10)
         .await?
@@ -2197,7 +1914,7 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
 
     // Page 1 returns thread 1 (msg 3, t=300); page 2 after (300, 3) returns thread 2
     // (msg 2, t=200, skipping trashed msg 4) and does NOT repeat thread 1's older msg 1.
-    let newest = crate::conversations::older_than(ACCOUNT, None);
+    let newest = older_than(ACCOUNT, None);
     let page1 = store
         .matching_conversations(Some("\"report\"*"), &Default::default(), 1, false, newest)
         .await?;
@@ -2526,7 +2243,7 @@ async fn closing_a_store_truncates_wal_to_zero_bytes_even_below_sync_threshold()
 
     // Reopen and verify stored mail, SQLite integrity, and FTS5 integrity.
     let reopened = AccountStore::open(&directory.0).await?;
-    assert_eq!(reopened.inbox_page(ACCOUNT, first_page()?).await?.total, 2);
+    assert_eq!(inbox_list(&reopened).await?.total, 2);
     {
         let mut guard = reopened.writer.lock().await;
         let writer = super::open_writer(&mut guard)?;

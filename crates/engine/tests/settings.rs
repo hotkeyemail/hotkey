@@ -7,18 +7,18 @@ use std::time::Duration;
 use common::{
     TestEngine, TestResult,
     fake_provider::{FakeProvider, Shape},
-    profile,
+    inbox_messages, profile,
 };
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{AccountId, Engine, PageRequest, SyncFailure, SyncSettings};
+use hotkey_engine::{AccountId, Engine, SyncFailure, SyncSettings};
 
 const ACCOUNT: AccountId = AccountId(1);
 
-async fn inbox_total(engine: &Engine) -> Result<u32, hotkey_engine::Error> {
-    Ok(engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?.total)
+async fn inbox_total(engine: &Engine) -> Result<usize, hotkey_engine::Error> {
+    Ok(inbox_messages(engine, ACCOUNT).await?.len())
 }
 
-async fn wait_for_total(engine: &Engine, wanted: u32) -> TestResult {
+async fn wait_for_total(engine: &Engine, wanted: usize) -> TestResult {
     for _ in 0..200 {
         if inbox_total(engine).await? == wanted {
             return Ok(());

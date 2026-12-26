@@ -2,15 +2,12 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::{FULL_ACCESS, TestEngine, TestResult, profile, synthetic_message, target};
+use common::{
+    FULL_ACCESS, TestEngine, TestResult, inbox_messages, profile, synthetic_message, target,
+};
 use hotkey_engine::{
     AccountId, Capabilities, Change, Command, Engine, Error, Folder, MessageId, Outcome,
-    PagePosition, PageRequest,
 };
-
-fn first_page() -> Result<PageRequest, Error> {
-    PageRequest::newest(10)
-}
 
 #[tokio::test]
 async fn accounts_keep_their_own_mail() -> TestResult {
@@ -21,43 +18,18 @@ async fn accounts_keep_their_own_mail() -> TestResult {
         .await?;
     let engine = &test.engine;
 
-    let personal = engine.inbox(AccountId(1), first_page()?).await?;
-    let work = engine.inbox(AccountId(2), first_page()?).await?;
-    assert_eq!((personal.total, work.total), (4, 2));
-    assert_ne!(personal.messages[0].sender, work.messages[0].sender);
+    let personal = inbox_messages(engine, AccountId(1)).await?;
+    let work = inbox_messages(engine, AccountId(2)).await?;
+    assert_eq!((personal.len(), work.len()), (4, 2));
+    assert_ne!(personal[0].sender, work[0].sender);
     assert!(matches!(
-        engine.inbox(AccountId(3), first_page()?).await,
+        inbox_messages(engine, AccountId(3)).await,
         Err(Error::UnknownAccount)
     ));
     assert!(matches!(
         engine.message(AccountId(2), MessageId(3)).await,
         Err(Error::MessageNotFound)
     ));
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_cursor_from_another_account_is_rejected() -> TestResult {
-    let test = TestEngine::new()
-        .with_account(1, "Personal", 3)
-        .await?
-        .with_account(2, "Work", 3)
-        .await?;
-    let personal = test
-        .engine
-        .inbox(AccountId(1), PageRequest::newest(1)?)
-        .await?;
-    let cursor = personal.older.ok_or("personal has a second page")?;
-
-    let result = test
-        .engine
-        .inbox(
-            AccountId(2),
-            PageRequest::new(PagePosition::OlderThan(cursor), 1)?,
-        )
-        .await;
-
-    assert!(matches!(result, Err(Error::InvalidPage)));
     Ok(())
 }
 
@@ -76,8 +48,8 @@ async fn mail_survives_reopening_the_engine() -> TestResult {
     relaunched
         .open_account(AccountId(1), profile("Personal", FULL_ACCESS))
         .await?;
-    let inbox = relaunched.inbox(AccountId(1), first_page()?).await?;
-    assert_eq!(inbox.total, 2);
+    let inbox = inbox_messages(&relaunched, AccountId(1)).await?;
+    assert_eq!(inbox.len(), 2);
     let archived = relaunched.message(AccountId(1), MessageId(1)).await?;
     assert_eq!(archived.state.folder, Folder::Archive);
     assert_eq!(
@@ -103,7 +75,7 @@ async fn reopening_an_open_account_updates_its_profile_and_keeps_its_mail() -> T
     let accounts = engine.accounts();
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].label, "new@example.test");
-    assert_eq!(engine.inbox(AccountId(1), first_page()?).await?.total, 2);
+    assert_eq!(inbox_messages(engine, AccountId(1)).await?.len(), 2);
     Ok(())
 }
 
@@ -124,7 +96,7 @@ async fn capabilities_gate_reading_and_organizing() -> TestResult {
         .await?;
 
     assert!(matches!(
-        engine.inbox(AccountId(4), first_page()?).await,
+        inbox_messages(engine, AccountId(4)).await,
         Err(Error::ReadUnavailable)
     ));
     assert!(matches!(
@@ -156,7 +128,7 @@ async fn an_account_whose_storage_cannot_open_stays_listed_and_fails_visibly() -
     assert!(matches!(opened, Err(Error::SourceUnavailable)));
     assert_eq!(engine.accounts().len(), 1);
     assert!(matches!(
-        engine.inbox(AccountId(5), first_page()?).await,
+        inbox_messages(engine, AccountId(5)).await,
         Err(Error::SourceUnavailable)
     ));
     assert!(matches!(
@@ -179,10 +151,10 @@ async fn removing_an_account_deletes_its_mail_and_only_its_mail() -> TestResult 
 
     assert!(!test.accounts_directory.join("1").exists());
     assert!(matches!(
-        engine.inbox(AccountId(1), first_page()?).await,
+        inbox_messages(engine, AccountId(1)).await,
         Err(Error::UnknownAccount)
     ));
-    assert_eq!(engine.inbox(AccountId(2), first_page()?).await?.total, 2);
+    assert_eq!(inbox_messages(engine, AccountId(2)).await?.len(), 2);
     let remaining: Vec<AccountId> = engine.accounts().iter().map(|account| account.id).collect();
     assert_eq!(remaining, [AccountId(2)]);
 
@@ -190,7 +162,7 @@ async fn removing_an_account_deletes_its_mail_and_only_its_mail() -> TestResult 
     engine
         .open_account(AccountId(1), profile("Personal", FULL_ACCESS))
         .await?;
-    assert_eq!(engine.inbox(AccountId(1), first_page()?).await?.total, 0);
+    assert_eq!(inbox_messages(engine, AccountId(1)).await?.len(), 0);
     Ok(())
 }
 
@@ -217,10 +189,7 @@ async fn the_sweep_deletes_only_mail_of_unknown_accounts() -> TestResult {
     assert!(directory.join("1").exists());
     assert!(!directory.join("2").exists());
     assert!(directory.join("notes").exists());
-    assert_eq!(
-        relaunched.inbox(AccountId(1), first_page()?).await?.total,
-        1
-    );
+    assert_eq!(inbox_messages(&relaunched, AccountId(1)).await?.len(), 1);
     Ok(())
 }
 

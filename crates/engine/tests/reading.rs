@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, profile, synthetic_message};
+use common::{TestEngine, TestResult, inbox_messages, profile, synthetic_message};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Engine, Error, MailboxId, MessageId, NewMessage, PageRequest, ReplyHeaders,
-    SyncSettings, mime::Address,
+    AccountId, ConversationScope, Engine, Error, MailboxId, MessageId, NewMessage, PageRequest,
+    ReplyHeaders, SyncSettings, mime::Address,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -47,8 +47,15 @@ async fn list_rows_carry_a_bounded_snippet_and_the_single_message_carries_the_re
         )
         .await?;
 
-    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-    let row = &page.messages[0];
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: None,
+    };
+    let page = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?)
+        .await?;
+    let row = &page.conversations[0].latest;
     assert_eq!(row.sender, person("Ana Silva", "ana@example.test"));
     assert!(row.snippet.starts_with("Hello Ana. word word"));
     assert!(!row.snippet.contains("quoted"));
@@ -89,16 +96,16 @@ async fn a_requested_body_is_downloaded_before_the_rest_of_the_backlog() -> Test
             .synchronize_once(ACCOUNT, &provider, staged_settings())
             .await?;
     }
-    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
-    assert!(page.messages.iter().all(|message| !message.body_complete));
+    let messages = inbox_messages(&test.engine, ACCOUNT).await?;
+    assert!(messages.iter().all(|message| !message.body_complete));
     assert!(
         test.engine
             .claim_incoming_alerts(ACCOUNT, i64::MIN)
             .await?
             .is_none()
     );
-    let older = page.messages[1].id;
-    let newer = page.messages[0].id;
+    let older = messages[1].id;
+    let newer = messages[0].id;
 
     let incomplete = test.engine.message(ACCOUNT, older).await?;
     assert!(!incomplete.body_complete);
@@ -157,12 +164,7 @@ async fn html_is_derived_from_raw_and_plain_mail_keeps_its_fallback() -> TestRes
     test.engine
         .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
         .await?;
-    let id = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(10)?)
-        .await?
-        .messages[0]
-        .id;
+    let id = inbox_messages(&test.engine, ACCOUNT).await?[0].id;
     let html = test
         .engine
         .message_html(ACCOUNT, id)

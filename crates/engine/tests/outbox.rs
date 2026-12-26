@@ -3,12 +3,12 @@ mod common;
 use common::{
     TestEngine, TestResult,
     fake_provider::{FakeProvider, Shape},
-    profile,
+    inbox_messages, profile,
 };
 use hotkey_engine::provider::{MailProvider, ProviderError, RemoteDelta};
 use hotkey_engine::{
     AccountId, Change, Command, Engine, Error, Folder, MessageTarget, OperationId, OperationState,
-    Outcome, PageRequest, SyncFailure, SyncSettings,
+    Outcome, SyncFailure, SyncSettings,
 };
 use std::sync::Arc;
 
@@ -31,10 +31,10 @@ async fn setup(
         .open_account(ACCOUNT, profile("Test", provider.capabilities()))
         .await?;
     synchronize(&test.engine, &provider).await?;
-    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let messages = inbox_messages(&test.engine, ACCOUNT).await?;
     let target = MessageTarget {
         account_id: ACCOUNT,
-        message_id: page.messages[0].id,
+        message_id: messages[0].id,
     };
     Ok((test, provider, target))
 }
@@ -118,10 +118,10 @@ async fn a_failure_rolls_back_its_effect_and_blocks_only_its_own_target() -> Tes
         let (test, provider, target) = setup(shape).await?;
         provider.deliver("other", "Other message", 20);
         synchronize(&test.engine, &provider).await?;
-        let page = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+        let messages = inbox_messages(&test.engine, ACCOUNT).await?;
         let other = MessageTarget {
             account_id: ACCOUNT,
-            message_id: page.messages[0].id,
+            message_id: messages[0].id,
         };
         let (failed, _) = record(&test.engine, target, Change::Move(Folder::Archive)).await?;
         // Record this later edit only after the first action has been attempted.
@@ -207,10 +207,10 @@ async fn replay_after_lost_reply_keeps_followups_ordered_and_preserves_message_i
 
         assert_eq!(reopened.execute(undo_move).await?, Outcome::Undone);
         synchronize(&reopened, &provider).await?;
-        let page = reopened.inbox(ACCOUNT, PageRequest::newest(5)?).await?;
-        assert_eq!(page.total, 1);
-        assert_eq!(page.messages[0].id, target.message_id);
-        assert!(!page.messages[0].state.unread);
+        let messages = inbox_messages(&reopened, ACCOUNT).await?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].id, target.message_id);
+        assert!(!messages[0].state.unread);
     }
     Ok(())
 }
