@@ -141,7 +141,6 @@ const emptyListing: Listing = {
   total: 0,
   coverage: "notStarted",
   older: null,
-  newer: null,
 };
 
 function Inbox({ alert, scope, accountId, list, searchText, unreadOnly }: InboxProps) {

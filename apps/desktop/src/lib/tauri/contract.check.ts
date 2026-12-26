@@ -21,6 +21,13 @@ export function verifyCommandContract() {
     limit: 25,
     unreadOnly: false,
   });
+  commands.conversationPage({
+    scope: { kind: "unifiedInbox" },
+    // @ts-expect-error A cursor can only request older conversations.
+    position: { kind: "newerThan", cursor: "1.2.3" },
+    limit: 25,
+    unreadOnly: false,
+  });
   // @ts-expect-error Settings must cross IPC as a generated structured value.
   commands.saveShortcuts("{}");
   // @ts-expect-error A stored draft is sent by the opaque ID Rust returned, not a number.

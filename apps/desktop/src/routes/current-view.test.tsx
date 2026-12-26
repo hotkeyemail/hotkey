@@ -77,7 +77,7 @@ async function answer(command: string, args: FixtureArguments = {}): Promise<unk
       }
       return command === "search_mail"
         ? { conversations: [], coverage: "complete", accountCoverage: [], older: null }
-        : { conversations: [], total: 0, coverage: "complete", older: null, newer: null };
+        : { conversations: [], total: 0, coverage: "complete", older: null };
     default:
       throw { kind: "unavailable" };
   }

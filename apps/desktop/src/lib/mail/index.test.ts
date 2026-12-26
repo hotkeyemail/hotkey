@@ -30,7 +30,6 @@ const noConversations = {
   total: 0,
   coverage: "complete",
   older: null,
-  newer: null,
 };
 
 /** The list the Inbox screen shows for one mailbox, or the account's Inbox without one. */

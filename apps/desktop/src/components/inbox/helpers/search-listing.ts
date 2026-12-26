@@ -19,7 +19,6 @@ export function listingFromSearch(
     total: entries.length,
     coverage: last.coverage,
     older: last.older,
-    newer: null,
     search: {
       coverage: last.coverage,
       moreAvailable: last.older !== null,

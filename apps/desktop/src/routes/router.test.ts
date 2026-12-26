@@ -24,7 +24,7 @@ type ConversationRequest = {
   unreadOnly: boolean;
 };
 function emptyConversations(total: number) {
-  return { conversations: [], total, coverage: "complete", older: null, newer: null };
+  return { conversations: [], total, coverage: "complete", older: null };
 }
 let draftRequests: unknown[] = [];
 let commandCalls: string[] = [];

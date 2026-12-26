@@ -79,7 +79,6 @@ function rust({ leaves = true, refuses = [] as readonly number[] } = {}) {
           total: listed.length,
           coverage: "complete",
           older: null,
-          newer: null,
         };
       case "organize_message":
       case "restore_reminder":
