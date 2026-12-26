@@ -269,6 +269,22 @@ async fn dense_and_sparse_folders_page_across_ties_and_grouped_messages() -> Tes
 }
 
 #[tokio::test]
+async fn a_large_inbox_pages_without_gaps_or_repeats() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, trash] = open_account(&test, ACCOUNT).await?;
+    // Seven Inbox messages arrive at once, each beside one in Trash.
+    let messages: Vec<NewMessage> = (1..=2_500)
+        .flat_map(|index| [inbox, trash].map(|mailbox| message(index / 7, None, &[mailbox])))
+        .collect();
+    let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
+    let expected: Vec<MessageId> = ids.into_iter().step_by(2).rev().collect();
+
+    // The first size fills the last page; the second leaves it partial.
+    assert_pages_hold(&test.engine, inbox, 100, &expected).await?;
+    assert_pages_hold(&test.engine, inbox, 99, &expected).await
+}
+
+#[tokio::test]
 async fn the_unread_filter_keeps_conversations_with_unread_mail() -> TestResult {
     let test = TestEngine::new();
     let [inbox, _] = open_account(&test, ACCOUNT).await?;
@@ -338,6 +354,8 @@ async fn assert_unread_pages(count: i64, step: i64, expected: [i64; 4], total: u
         (arrivals(&second), second.total),
         (expected[2..].to_vec(), total)
     );
+    let mut listed = first.conversations.iter().chain(&second.conversations);
+    assert!(listed.all(|row| row.latest.state.unread && row.unread_count == 1));
     let everything = test
         .engine
         .conversation_page(inbox_of(ACCOUNT), newest(2)?)

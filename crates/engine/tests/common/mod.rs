@@ -9,7 +9,6 @@ pub mod fake_provider;
 pub mod lane_probe;
 pub mod sim_gmail;
 
-use std::cmp::Reverse;
 use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -86,9 +85,14 @@ pub fn label_mailboxes() -> Vec<NewMailbox> {
     ]
 }
 
-/// Every message in the account's Inbox, newest first, for tests about single messages.
+/// Every message in the account's Inbox, for tests about single messages.
+///
 /// They are read as the app reads them: every page of the conversation list, then each
-/// conversation. The list leaves out reminded conversations, so this does too.
+/// conversation. They keep the list's order, with the newest message of a conversation
+/// first. The list leaves out reminded conversations, so this does too.
+///
+/// # Errors
+/// Returns the engine's error when the list, a conversation or the mailboxes cannot be read.
 pub async fn inbox_messages(engine: &Engine, account: AccountId) -> Result<Vec<Message>, Error> {
     let scope = ConversationScope::Mailbox {
         account,
@@ -100,7 +104,8 @@ pub async fn inbox_messages(engine: &Engine, account: AccountId) -> Result<Vec<M
         let request = PageRequest::new(position, PageRequest::MAX_LIMIT)?;
         let page = engine.conversation_page(scope, request).await?;
         for conversation in &page.conversations {
-            messages.extend(engine.thread(account, conversation.thread_id).await?);
+            let thread = engine.thread(account, conversation.thread_id).await?;
+            messages.extend(thread.into_iter().rev());
         }
         match page.older {
             Some(older) => position = PagePosition::OlderThan(older),
@@ -113,7 +118,6 @@ pub async fn inbox_messages(engine: &Engine, account: AccountId) -> Result<Vec<M
         .find(|mailbox| mailbox.role == Some(Role::Inbox))
         .map(|mailbox| mailbox.id);
     messages.retain(|message| inbox.is_some_and(|inbox| message.mailboxes.contains(&inbox)));
-    messages.sort_by_key(|message| Reverse((message.received_at, message.id)));
     Ok(messages)
 }
 
