@@ -300,12 +300,20 @@ async fn the_unread_filter_keeps_conversations_with_unread_mail() -> TestResult 
 
 #[tokio::test]
 async fn unread_pages_hold_and_count_only_unread_conversations() -> TestResult {
+    assert_unread_pages(30, 3, [30, 27, 24, 21], 10).await
+}
+
+#[tokio::test]
+async fn sparse_unread_mail_pages_across_a_large_inbox() -> TestResult {
+    assert_unread_pages(2_100, 50, [2_100, 2_050, 2_000, 1_950], 42).await
+}
+
+async fn assert_unread_pages(count: i64, step: i64, expected: [i64; 4], total: u32) -> TestResult {
     let test = TestEngine::new();
     let [inbox, _] = open_account(&test, ACCOUNT).await?;
-    // Every third of 30 is unread: 30, 27, ... 3.
-    let messages: Vec<NewMessage> = (1..=30)
+    let messages: Vec<NewMessage> = (1..=count)
         .map(|index| NewMessage {
-            unread: index % 3 == 0,
+            unread: index % step == 0,
             ..message(index, None, &[inbox])
         })
         .collect();
@@ -315,7 +323,10 @@ async fn unread_pages_hold_and_count_only_unread_conversations() -> TestResult {
         .engine
         .conversation_page(inbox_of(ACCOUNT), newest(2)?.unread_only(true))
         .await?;
-    assert_eq!((arrivals(&first), first.total), (vec![30, 27], 10));
+    assert_eq!(
+        (arrivals(&first), first.total),
+        (expected[..2].to_vec(), total)
+    );
     let second = test
         .engine
         .conversation_page(
@@ -323,12 +334,19 @@ async fn unread_pages_hold_and_count_only_unread_conversations() -> TestResult {
             PageRequest::new(next_position(&first)?, 2)?.unread_only(true),
         )
         .await?;
-    assert_eq!((arrivals(&second), second.total), (vec![24, 21], 10));
+    assert_eq!(
+        (arrivals(&second), second.total),
+        (expected[2..].to_vec(), total)
+    );
     let everything = test
         .engine
         .conversation_page(inbox_of(ACCOUNT), newest(2)?)
         .await?;
-    assert_eq!(everything.total, 30, "the unfiltered list is unchanged");
+    assert_eq!(
+        i64::from(everything.total),
+        count,
+        "the unfiltered list is unchanged"
+    );
     Ok(())
 }
 
