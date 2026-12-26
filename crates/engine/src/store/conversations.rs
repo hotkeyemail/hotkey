@@ -221,7 +221,7 @@ pub(super) struct ConversationRow {
 macro_rules! query_conversation_rows {
     ($with:literal, $from:literal, $($argument:expr),+ $(,)?) => {
         sqlx::query_as!(
-            ConversationRow,
+            $crate::store::conversations::ConversationRow,
             $with
                 + r#"
 SELECT messages.message_id AS "message_id!", messages.thread_id, messages.received_at,

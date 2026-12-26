@@ -16,9 +16,9 @@ pub struct PageCursor {
 /// Which page to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PagePosition {
-    /// The newest messages.
+    /// The newest conversations.
     Newest,
-    /// Messages older than the cursor: the next page.
+    /// Conversations older than the cursor: the next page.
     OlderThan(PageCursor),
 }
 
@@ -46,7 +46,7 @@ impl PageRequest {
         })
     }
 
-    /// The newest `limit` messages.
+    /// The newest `limit` conversations.
     ///
     /// # Errors
     /// Returns `InvalidPage` unless the limit is in 1..=100.
@@ -54,7 +54,7 @@ impl PageRequest {
         Self::new(PagePosition::Newest, limit)
     }
 
-    /// Lists only unread messages. The page's `total` then counts only those, and
+    /// Lists only conversations with unread mail. The page's `total` then counts only those, and
     /// cursors keep working because they are positions, not counts.
     #[must_use]
     pub fn unread_only(self, unread_only: bool) -> Self {
@@ -68,7 +68,7 @@ impl PageRequest {
         self.limit
     }
 
-    /// Whether only unread messages are listed.
+    /// Whether only conversations with unread mail are listed.
     pub fn is_unread_only(self) -> bool {
         self.unread_only
     }
